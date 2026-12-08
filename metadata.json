@@ -1,0 +1,6 @@
+{
+  "name": "Salmo & Cadencia",
+  "description": "Transforma párrafos de salmos o pensamientos en letras poéticas y canciones de ritmo tranquilo.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
