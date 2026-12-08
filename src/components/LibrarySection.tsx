@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react';
-import { ATMOSPHERE_OPTIONS } from '../data/inspirations';
+import { RHYTHM_OPTIONS } from '../data/inspirations';
 import type { SongProject } from '../types/song';
 
 interface LibrarySectionProps {
@@ -50,17 +50,16 @@ export function LibrarySection({
           </p>
           <p className="mt-2 text-sm text-[#78716C] max-w-md mx-auto">
             Cuando guardes una canción desde el estudio, podrás volver a abrir
-            su letra y regenerar su audio en cualquier momento.
+            su letra y escucharla en cualquiera de los seis ritmos tranquilos.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {items.map((item) => {
             const isCurrent = item.id === activeProjectId;
-            const atmLabel =
-              ATMOSPHERE_OPTIONS.find(
-                (a) => a.id === item.arrangement.atmosphere
-              )?.label ?? 'Piano y Cuerdas';
+            const rhythmLabel =
+              RHYTHM_OPTIONS.find((r) => r.id === item.arrangement.rhythm)
+                ?.label ?? 'Balada Acústica';
             const firstLine =
               item.sections[0]?.lines[0] ?? item.sourceText.slice(0, 80);
 
@@ -100,7 +99,7 @@ export function LibrarySection({
 
                 <div className="pt-4 border-t border-[#F0EDE6] flex items-center justify-between gap-3">
                   <div className="text-xs text-[#78716C] truncate">
-                    <span>{atmLabel}</span>
+                    <span>{rhythmLabel}</span>
                     <span aria-hidden="true"> · </span>
                     <span className="font-mono tabular-nums">
                       {item.arrangement.bpm} BPM

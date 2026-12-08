@@ -1,8 +1,12 @@
-export type AtmosphereStyle =
-  | 'piano-cuerdas'
-  | 'guitarra-acustica'
-  | 'arpa-atmosfera'
-  | 'coro-sereno';
+export type RhythmStyle =
+  | 'balada-acustica'
+  | 'vals-sereno'
+  | 'bossa-suave'
+  | 'lofi-contemplativo'
+  | 'folk-adoracion'
+  | 'piano-clasico';
+
+export type TimeSignature = '4/4' | '3/4' | '6/8';
 
 export type VoiceOption =
   | 'Kore'
@@ -10,8 +14,6 @@ export type VoiceOption =
   | 'Charon'
   | 'Fenrir'
   | 'instrumental';
-
-export type TempoPreset = 'sereno' | 'tranquilo' | 'flujo';
 
 export interface LyricSection {
   id: string;
@@ -32,10 +34,18 @@ export interface ChordStep {
 export interface MusicalArrangement {
   keyName: string;
   bpm: number;
-  atmosphere: AtmosphereStyle;
+  rhythm: RhythmStyle;
+  timeSignature: TimeSignature;
   introBars: number;
   outroBars: number;
-  chords: ChordStep[];
+  verseChords: ChordStep[];
+  chorusChords: ChordStep[];
+}
+
+export interface SectionVocalClip {
+  sectionId: string;
+  audioDataUrl: string;
+  durationSec: number;
 }
 
 export interface SongProject {
@@ -48,20 +58,21 @@ export interface SongProject {
   arrangement: MusicalArrangement;
   voice: VoiceOption;
   createdAt: number;
-  vocalAudioDataUrl?: string;
-  vocalDurationSec?: number;
+  sectionVocals?: SectionVocalClip[];
+  totalDurationSec?: number;
 }
 
 export interface MixerSettings {
   vocalVolume: number;
-  instrumentVolume: number;
-  padVolume: number;
+  rhythmVolume: number;
+  harmonyVolume: number;
+  melodyVolume: number;
   reverbAmount: number;
 }
 
 export interface GenerateLyricsRequest {
   sourceText: string;
-  atmosphere: AtmosphereStyle;
+  rhythm: RhythmStyle;
   targetBpm: number;
 }
 
@@ -76,14 +87,13 @@ export interface GenerateLyricsResponse {
 export interface ComposeSongRequest {
   title: string;
   sections: LyricSection[];
-  atmosphere: AtmosphereStyle;
+  rhythm: RhythmStyle;
   targetBpm: number;
   voice: VoiceOption;
   arrangement: MusicalArrangement;
 }
 
 export interface ComposeSongResponse {
-  vocalAudioDataUrl: string | null;
-  vocalDurationSec: number;
+  sectionVocals: SectionVocalClip[];
   arrangement: MusicalArrangement;
 }

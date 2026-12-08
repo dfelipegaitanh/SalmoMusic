@@ -6,29 +6,31 @@ import { LibrarySection } from './components/LibrarySection';
 import { LyricsSheet } from './components/LyricsSheet';
 import { SongPlayerPanel } from './components/SongPlayerPanel';
 import {
-  ATMOSPHERE_OPTIONS,
   INSPIRATION_EXAMPLES,
+  RHYTHM_OPTIONS,
   type InspirationExample,
 } from './data/inspirations';
 import type {
-  AtmosphereStyle,
   ComposeSongResponse,
   GenerateLyricsResponse,
   LyricSection,
   MixerSettings,
+  MusicalArrangement,
+  RhythmStyle,
   SongProject,
   VoiceOption,
 } from './types/song';
 
 const HERO_IMAGE_URL =
   '/src/assets/images/studio_morning_piano_1796692748202.jpg';
-const STORAGE_KEY = 'salmo_cadencia_library_v1';
+const STORAGE_KEY = 'salmo_cadencia_library_v2';
 
 const DEFAULT_MIXER: MixerSettings = {
   vocalVolume: 0.92,
-  instrumentVolume: 0.72,
-  padVolume: 0.65,
-  reverbAmount: 0.45,
+  rhythmVolume: 0.84,
+  harmonyVolume: 0.78,
+  melodyVolume: 0.72,
+  reverbAmount: 0.42,
 };
 
 function loadLibrary(): SongProject[] {
@@ -36,7 +38,14 @@ function loadLibrary(): SongProject[] {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (item) =>
+            item &&
+            item.arrangement &&
+            Array.isArray(item.arrangement.verseChords)
+        )
+      : [];
   } catch {
     return [];
   }
@@ -44,10 +53,9 @@ function loadLibrary(): SongProject[] {
 
 function saveLibrary(items: SongProject[]) {
   try {
-    // Strip large vocal base64 data URLs before writing to localStorage
     const compact = items.slice(0, 24).map((item) => ({
       ...item,
-      vocalAudioDataUrl: undefined,
+      sectionVocals: undefined,
     }));
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
   } catch {
@@ -67,11 +75,10 @@ export default function App() {
 
   const [heroImgError, setHeroImgError] = useState(false);
 
-  // Step 1: Source Psalm / Thought input
+  // Step 1: Source Psalm / Thought input & 6 calm rhythms
   const [sourceText, setSourceText] = useState('');
-  const [atmosphere, setAtmosphere] =
-    useState<AtmosphereStyle>('piano-cuerdas');
-  const [targetBpm, setTargetBpm] = useState<number>(64);
+  const [rhythm, setRhythm] = useState<RhythmStyle>('balada-acustica');
+  const [targetBpm, setTargetBpm] = useState<number>(72);
 
   // Step 2 & 3: Active generated project
   const [project, setProject] = useState<SongProject | null>(null);
@@ -90,6 +97,8 @@ export default function App() {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [currentChord, setCurrentChord] = useState('—');
+  const [currentSectionLabel, setCurrentSectionLabel] = useState('Intro');
+  const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
   const [mixer, setMixer] = useState<MixerSettings>(DEFAULT_MIXER);
 
   // Saved library
@@ -99,21 +108,26 @@ export default function App() {
     engine.setOnEnded(() => {
       setIsPlaying(false);
       setCurrentTime(0);
+      setActiveSectionId(null);
+      setCurrentSectionLabel('Intro');
     });
     return () => {
       engine.stop();
     };
   }, [engine]);
 
-  // Smooth playback clock while song is playing
+  // Frame-accurate playback clock syncing chord, section label, and active lyric stanza
   useEffect(() => {
     if (!isPlaying) return;
     let rafId = 0;
 
     const tick = () => {
       const now = engine.getCurrentTime();
+      const snap = engine.getPlaybackSnapshot(now);
       setCurrentTime(now);
-      setCurrentChord(engine.getChordAt(now));
+      setCurrentChord(snap.chord);
+      setCurrentSectionLabel(snap.sectionLabel);
+      setActiveSectionId(snap.sectionId);
       rafId = window.requestAnimationFrame(tick);
     };
 
@@ -121,38 +135,58 @@ export default function App() {
     return () => window.cancelAnimationFrame(rafId);
   }, [engine, isPlaying]);
 
-  // Compute active lyric stanza synchronized with song playback
-  const activeSectionIndex = useMemo(() => {
-    if (!project || !isPlaying || duration <= 0) return -1;
-    const plan = engine.getPlan();
-    if (!plan) return -1;
-
-    const vocalStart = plan.vocalStartSec;
-    const vocalEnd =
-      project.voice !== 'instrumental' && project.vocalDurationSec
-        ? vocalStart + project.vocalDurationSec
-        : duration - plan.barDurationSec * 2;
-
-    if (currentTime < vocalStart || currentTime > vocalEnd) return -1;
-
-    const sectionWeights = project.sections.map((s) =>
-      Math.max(1, s.lines.join(' ').length)
-    );
-    const totalWeight = sectionWeights.reduce((a, b) => a + b, 0);
-    const progress = (currentTime - vocalStart) / Math.max(1, vocalEnd - vocalStart);
-
-    let accum = 0;
-    for (let i = 0; i < sectionWeights.length; i++) {
-      accum += sectionWeights[i] / totalWeight;
-      if (progress <= accum) return i;
-    }
-    return project.sections.length - 1;
-  }, [project, isPlaying, duration, currentTime, engine]);
-
   const isSavedInLibrary = useMemo(() => {
     if (!project) return false;
     return library.some((item) => item.id === project.id);
   }, [library, project]);
+
+  const handleSelectRhythmWithDefaultBpm = (nextRhythm: RhythmStyle) => {
+    const opt = RHYTHM_OPTIONS.find((r) => r.id === nextRhythm);
+    setRhythm(nextRhythm);
+    if (opt) setTargetBpm(opt.defaultBpm);
+    if (hasAudioReady) setAudioOutOfSync(true);
+  };
+
+  const handleSwitchRhythmLive = async (nextRhythm: RhythmStyle) => {
+    if (!project || !hasAudioReady) return;
+    const opt = RHYTHM_OPTIONS.find((r) => r.id === nextRhythm);
+    if (!opt) return;
+
+    const nextArrangement: MusicalArrangement = {
+      ...project.arrangement,
+      rhythm: nextRhythm,
+      timeSignature: opt.timeSignature,
+      bpm: opt.defaultBpm,
+    };
+
+    const wasPlaying = isPlaying;
+    setRhythm(nextRhythm);
+    setTargetBpm(opt.defaultBpm);
+
+    const plan = await engine.loadSong(
+      nextArrangement,
+      project.sections,
+      project.sectionVocals ?? []
+    );
+    engine.setMixer(mixer);
+
+    setProject({
+      ...project,
+      arrangement: nextArrangement,
+      totalDurationSec: plan.totalDurationSec,
+    });
+    setDuration(plan.totalDurationSec);
+    setCurrentTime(0);
+    setCurrentChord(plan.chordTimeline[0]?.symbol ?? '—');
+    setCurrentSectionLabel(plan.chordTimeline[0]?.sectionLabel ?? 'Intro');
+    setActiveSectionId(null);
+    setAudioOutOfSync(false);
+
+    if (wasPlaying) {
+      await engine.play(0);
+      setIsPlaying(true);
+    }
+  };
 
   const handleResetStudio = () => {
     engine.stop();
@@ -161,6 +195,8 @@ export default function App() {
     setCurrentTime(0);
     setDuration(0);
     setCurrentChord('—');
+    setCurrentSectionLabel('Intro');
+    setActiveSectionId(null);
     setProject(null);
     setSourceText('');
     setErrorMessage(null);
@@ -170,7 +206,7 @@ export default function App() {
 
   const handleUseInspiration = (example: InspirationExample) => {
     setSourceText(example.text);
-    setAtmosphere(example.atmosphere);
+    setRhythm(example.rhythm);
     setTargetBpm(example.bpm);
     setErrorMessage(null);
     document
@@ -193,6 +229,7 @@ export default function App() {
     setIsPlaying(false);
     setHasAudioReady(false);
     setCurrentTime(0);
+    setActiveSectionId(null);
 
     try {
       const response = await fetch('/api/lyrics/generate', {
@@ -200,7 +237,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sourceText: trimmed,
-          atmosphere,
+          rhythm,
           targetBpm,
         }),
       });
@@ -229,7 +266,7 @@ export default function App() {
 
       setProject(nextProject);
       setTargetBpm(data.arrangement.bpm);
-      setAtmosphere(data.arrangement.atmosphere);
+      setRhythm(data.arrangement.rhythm);
       setAudioOutOfSync(false);
 
       window.setTimeout(() => {
@@ -265,21 +302,25 @@ export default function App() {
         .filter((sec) => sec.lines.length > 0);
 
       if (cleanSections.length === 0) {
-        throw new Error('Añade al menos un verso en la letra antes de crear la canción.');
+        throw new Error(
+          'Añade al menos un verso en la letra antes de crear la canción.'
+        );
       }
 
+      const opt = RHYTHM_OPTIONS.find((r) => r.id === rhythm);
       const response = await fetch('/api/song/compose', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: project.title,
           sections: cleanSections,
-          atmosphere,
+          rhythm,
           targetBpm,
           voice,
           arrangement: {
             ...project.arrangement,
-            atmosphere,
+            rhythm,
+            timeSignature: opt?.timeSignature ?? '4/4',
             bpm: targetBpm,
           },
         }),
@@ -297,8 +338,8 @@ export default function App() {
 
       const plan = await engine.loadSong(
         data.arrangement,
-        data.vocalAudioDataUrl,
-        data.vocalDurationSec
+        cleanSections,
+        data.sectionVocals
       );
       engine.setMixer(mixer);
 
@@ -307,14 +348,16 @@ export default function App() {
         sections: cleanSections,
         arrangement: data.arrangement,
         voice,
-        vocalAudioDataUrl: data.vocalAudioDataUrl ?? undefined,
-        vocalDurationSec: data.vocalDurationSec,
+        sectionVocals: data.sectionVocals,
+        totalDurationSec: plan.totalDurationSec,
       };
 
       setProject(updatedProject);
       setDuration(plan.totalDurationSec);
       setCurrentTime(0);
       setCurrentChord(plan.chordTimeline[0]?.symbol ?? '—');
+      setCurrentSectionLabel(plan.chordTimeline[0]?.sectionLabel ?? 'Intro');
+      setActiveSectionId(null);
       setHasAudioReady(true);
       setAudioOutOfSync(false);
 
@@ -325,7 +368,6 @@ export default function App() {
         });
       }, 120);
 
-      // Start playback gently right after composition completes
       await engine.play(0);
       setIsPlaying(true);
     } catch (err) {
@@ -359,8 +401,11 @@ export default function App() {
 
   const handleSeek = async (sec: number) => {
     if (!hasAudioReady) return;
+    const snap = engine.getPlaybackSnapshot(sec);
     setCurrentTime(sec);
-    setCurrentChord(engine.getChordAt(sec));
+    setCurrentChord(snap.chord);
+    setCurrentSectionLabel(snap.sectionLabel);
+    setActiveSectionId(snap.sectionId);
     await engine.seek(sec);
   };
 
@@ -376,8 +421,8 @@ export default function App() {
     try {
       const wavBlob = await engine.exportWavBlob(
         project.arrangement,
-        project.vocalAudioDataUrl ?? null,
-        project.vocalDurationSec ?? duration,
+        project.sections,
+        project.sectionVocals ?? [],
         mixer
       );
       const url = URL.createObjectURL(wavBlob);
@@ -417,8 +462,9 @@ export default function App() {
     setHasAudioReady(false);
     setCurrentTime(0);
     setDuration(0);
+    setActiveSectionId(null);
     setSourceText(item.sourceText);
-    setAtmosphere(item.arrangement.atmosphere);
+    setRhythm(item.arrangement.rhythm);
     setTargetBpm(item.arrangement.bpm);
     setVoice(item.voice);
     setProject(item);
@@ -450,6 +496,8 @@ export default function App() {
     if (hasAudioReady) setAudioOutOfSync(true);
   };
 
+  const activeRhythmOption = RHYTHM_OPTIONS.find((r) => r.id === rhythm);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#18181B]">
       <Header onNewCreation={handleResetStudio} />
@@ -459,22 +507,22 @@ export default function App() {
         <section className="py-12 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
           <div className="lg:col-span-7 flex flex-col justify-center space-y-6">
             <p className="text-xs font-medium text-[#78716C]">
-              Estudio poético y musical · Ritmo tranquilo
+              Estudio poético y musical · 6 ritmos tranquilos
             </p>
             <h1 className="font-editorial text-4xl sm:text-5xl lg:text-[3.5rem] font-semibold tracking-tight text-[#18181B] leading-[1.08] [text-wrap:balance]">
               De un salmo o pensamiento a una canción serena.
             </h1>
             <p className="text-base text-[#57534E] leading-relaxed max-w-xl">
-              Escribe un párrafo que quieras meditar, genera una letra poética
-              que puedas afinar a tu gusto y compón al instante una canción
-              pausada con voz cálida y acompañamiento acústico.
+              Escribe un párrafo que quieras meditar, genera una letra cantable
+              con estrofas y estribillo y prodúcela en balada acústica, vals
+              3/4, bossa suave, lo-fi sereno, folk 6/8 o piano clásico.
             </p>
             <div className="pt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#78716C]">
-              <span>01. Párrafo o salmo</span>
+              <span>01. Salmo o pensamiento</span>
               <span aria-hidden="true">·</span>
-              <span>02. Letra poética editable</span>
+              <span>02. Letra con estribillo editable</span>
               <span aria-hidden="true">·</span>
-              <span>03. Canción tranquila en WAV</span>
+              <span>03. Canción completa con ritmo y WAV</span>
             </div>
           </div>
 
@@ -491,7 +539,7 @@ export default function App() {
               ) : (
                 <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-gradient-to-br from-[#EFECE4] to-[#E0DBD0]">
                   <span className="font-editorial italic text-2xl text-[#1E3A4C]">
-                    Palabra, silencio y armonía
+                    Palabra, ritmo y armonía
                   </span>
                 </div>
               )}
@@ -523,7 +571,7 @@ export default function App() {
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
               <div className="space-y-1">
                 <p className="text-xs font-medium text-[#78716C]">
-                  Paso 1 · Inspiración
+                  Paso 1 · Inspiración y ritmo
                 </p>
                 <h2 className="font-editorial text-2xl sm:text-3xl font-semibold text-[#18181B]">
                   Introduce un párrafo de un salmo o un pensamiento
@@ -538,67 +586,83 @@ export default function App() {
               value={sourceText}
               onChange={(e) => setSourceText(e.target.value.slice(0, 2500))}
               rows={5}
-              placeholder="Ej. «El Señor es mi pastor, nada me faltará. Junto a aguas de reposo me pastoreará y confortará mi alma…» o escribe un pensamiento personal sobre la calma y la gratitud."
+              placeholder="Ej. «El Señor es mi pastor, nada me faltará. Junto a aguas de reposo me pastoreará…» o escribe una reflexión personal sobre la calma y el hogar."
               className="w-full rounded-xl bg-[#FAF9F6] border border-[#E6E3DC] px-5 py-4 font-editorial text-xl sm:text-[1.35rem] leading-relaxed text-[#18181B] placeholder:text-[#A8A29E] focus:outline-none focus:border-[#1E3A4C]/50 focus:ring-2 focus:ring-[#1E3A4C]/15 transition-colors resize-y"
             />
 
-            {/* Atmosphere & Calm Rhythm Settings Row */}
-            <div className="pt-2 grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
-              <div className="lg:col-span-6 space-y-2">
-                <span className="text-xs font-medium text-[#57534E] block">
-                  Atmósfera musical
+            {/* 6 Musical Rhythms Selector */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="text-xs font-medium text-[#57534E]">
+                  Ritmo tranquilo de la canción
                 </span>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-[#F3F1EC] rounded-xl">
-                  {ATMOSPHERE_OPTIONS.map((opt) => {
-                    const active = atmosphere === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setAtmosphere(opt.id);
-                          if (hasAudioReady) setAudioOutOfSync(true);
-                        }}
-                        className={`px-2.5 py-2 text-xs font-medium rounded-lg transition-colors duration-150 whitespace-nowrap truncate min-h-[38px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A4C]/40 ${
-                          active
-                            ? 'bg-white text-[#1E3A4C] shadow-xs'
-                            : 'text-[#57534E] hover:text-[#18181B]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                {activeRhythmOption && (
+                  <span className="text-xs text-[#78716C]">
+                    {activeRhythmOption.detail}
+                  </span>
+                )}
               </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+                {RHYTHM_OPTIONS.map((opt) => {
+                  const active = rhythm === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSelectRhythmWithDefaultBpm(opt.id)}
+                      className={`px-3 py-2.5 rounded-xl border text-left transition-colors duration-150 cursor-pointer min-h-[46px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A4C]/40 ${
+                        active
+                          ? 'bg-[#EDF2F5] border-[#1E3A4C]/45 text-[#1E3A4C]'
+                          : 'bg-[#FAF9F6] border-[#E6E3DC] text-[#57534E] hover:text-[#18181B] hover:border-[#CFCAC0]'
+                      }`}
+                    >
+                      <div className="text-xs font-medium truncate">
+                        {opt.label}
+                      </div>
+                      <div className="text-[11px] font-mono tabular-nums opacity-75 mt-0.5">
+                        {opt.timeSignature} · {opt.defaultBpm} BPM
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-              <div className="lg:col-span-3 space-y-2">
+            {/* Tempo & Generate Lyrics Row */}
+            <div className="pt-1 grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
+              <div className="lg:col-span-8 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-[#57534E]">
-                    Ritmo tranquilo
+                    Pulso del ritmo
                   </span>
                   <span className="font-mono tabular-nums text-[#1E3A4C] font-medium">
                     {targetBpm} BPM
                   </span>
                 </div>
-                <div className="h-[46px] flex items-center px-3 bg-[#F3F1EC] rounded-xl">
+                <div className="h-[46px] flex items-center px-4 bg-[#F3F1EC] rounded-xl gap-4">
+                  <span className="text-[11px] font-mono text-[#78716C] shrink-0">
+                    58
+                  </span>
                   <input
                     type="range"
                     aria-label="Velocidad tranquila en BPM"
-                    min={56}
-                    max={76}
+                    min={58}
+                    max={88}
                     step={2}
                     value={targetBpm}
                     onChange={(e) => {
                       setTargetBpm(Number(e.target.value));
                       if (hasAudioReady) setAudioOutOfSync(true);
                     }}
-                    className="studio-slider w-full"
+                    className="studio-slider flex-1"
                   />
+                  <span className="text-[11px] font-mono text-[#78716C] shrink-0">
+                    88
+                  </span>
                 </div>
               </div>
 
-              <div className="lg:col-span-3">
+              <div className="lg:col-span-4">
                 <button
                   type="button"
                   onClick={handleGenerateLyrics}
@@ -622,7 +686,7 @@ export default function App() {
           </div>
         </section>
 
-        {/* Step 3 Player (appears smoothly above lyrics once song is composed) */}
+        {/* Step 3 Player */}
         {project && hasAudioReady && (
           <div ref={playerSectionRef} className="pb-10 scroll-mt-24">
             <SongPlayerPanel
@@ -632,6 +696,7 @@ export default function App() {
               currentTime={currentTime}
               duration={duration}
               currentChord={currentChord}
+              currentSectionLabel={currentSectionLabel}
               mixer={mixer}
               isExportingWav={isExportingWav}
               isSaved={isSavedInLibrary}
@@ -639,6 +704,7 @@ export default function App() {
               onRestart={handleRestart}
               onSeek={handleSeek}
               onMixerChange={handleMixerChange}
+              onSwitchRhythmLive={handleSwitchRhythmLive}
               onDownloadWav={handleDownloadWav}
               onSaveToLibrary={handleSaveToLibrary}
             />
@@ -650,9 +716,9 @@ export default function App() {
           <section ref={lyricsSectionRef} className="pb-16 scroll-mt-24">
             <LyricsSheet
               project={project}
-              activeSectionIndex={activeSectionIndex}
+              activeSectionId={activeSectionId}
               selectedVoice={voice}
-              selectedAtmosphere={atmosphere}
+              selectedRhythm={rhythm}
               selectedBpm={targetBpm}
               isGeneratingLyrics={isGeneratingLyrics}
               isComposingSong={isComposingSong}
@@ -664,10 +730,7 @@ export default function App() {
                 setVoice(v);
                 if (hasAudioReady) setAudioOutOfSync(true);
               }}
-              onSelectAtmosphere={(atm) => {
-                setAtmosphere(atm);
-                if (hasAudioReady) setAudioOutOfSync(true);
-              }}
+              onSelectRhythm={handleSelectRhythmWithDefaultBpm}
               onSelectBpm={(bpm) => {
                 setTargetBpm(bpm);
                 if (hasAudioReady) setAudioOutOfSync(true);
@@ -693,33 +756,38 @@ export default function App() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {INSPIRATION_EXAMPLES.map((example) => (
-              <button
-                key={example.id}
-                type="button"
-                onClick={() => handleUseInspiration(example)}
-                className="text-left bg-white border border-[#E6E3DC] hover:border-[#1E3A4C]/40 rounded-2xl p-6 transition-colors duration-150 flex flex-col justify-between gap-4 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A4C]/40"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2 text-xs text-[#78716C]">
-                    <span>{example.sourceLabel}</span>
-                    <span className="font-mono tabular-nums">
-                      {example.bpm} BPM
-                    </span>
+            {INSPIRATION_EXAMPLES.map((example) => {
+              const rOpt = RHYTHM_OPTIONS.find((r) => r.id === example.rhythm);
+              return (
+                <button
+                  key={example.id}
+                  type="button"
+                  onClick={() => handleUseInspiration(example)}
+                  className="text-left bg-white border border-[#E6E3DC] hover:border-[#1E3A4C]/40 rounded-2xl p-6 transition-colors duration-150 flex flex-col justify-between gap-4 cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A4C]/40"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs text-[#78716C]">
+                      <span>
+                        {example.sourceLabel} · {rOpt?.label}
+                      </span>
+                      <span className="font-mono tabular-nums">
+                        {example.bpm} BPM
+                      </span>
+                    </div>
+                    <h3 className="font-editorial text-2xl font-semibold text-[#18181B] group-hover:text-[#1E3A4C] transition-colors">
+                      {example.title}
+                    </h3>
+                    <p className="text-sm text-[#57534E] leading-relaxed line-clamp-3">
+                      {example.text}
+                    </p>
                   </div>
-                  <h3 className="font-editorial text-2xl font-semibold text-[#18181B] group-hover:text-[#1E3A4C] transition-colors">
-                    {example.title}
-                  </h3>
-                  <p className="text-sm text-[#57534E] leading-relaxed line-clamp-3">
-                    {example.text}
-                  </p>
-                </div>
 
-                <span className="text-xs font-medium text-[#1E3A4C]">
-                  Usar este texto en el estudio →
-                </span>
-              </button>
-            ))}
+                  <span className="text-xs font-medium text-[#1E3A4C]">
+                    Usar este texto en el estudio →
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </section>
 
@@ -739,29 +807,32 @@ export default function App() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-10">
             <div className="space-y-2">
               <h3 className="font-editorial text-2xl font-semibold text-[#18181B]">
-                01. Lectura y esencia
+                01. Letra con métrica
               </h3>
               <p className="text-sm text-[#57534E] leading-relaxed">
-                Cada párrafo de salmo o pensamiento se transforma en estrofas
-                breves y respirables en español, conservando su tono original.
+                Cada párrafo se convierte en estrofas y estribillo con versos
+                equilibrados, rima suave y progresiones distintas para verso y
+                coro.
               </p>
             </div>
             <div className="space-y-2">
               <h3 className="font-editorial text-2xl font-semibold text-[#18181B]">
-                02. Armonía pausada
+                02. Seis ritmos tranquilos
               </h3>
               <p className="text-sm text-[#57534E] leading-relaxed">
-                Se diseña una progresión de acordes cálidos entre 56 y 76 BPM
-                para piano de fieltro, guitarra de nailon, arpa o coro sereno.
+                Balada acústica, vals 3/4, bossa suave, lo-fi sereno, folk 6/8 y
+                piano clásico: cada uno con su percusión, bajo, armonía y
+                melodía guía.
               </p>
             </div>
             <div className="space-y-2">
               <h3 className="font-editorial text-2xl font-semibold text-[#18181B]">
-                03. Voz y mezcla final
+                03. Secciones sincronizadas
               </h3>
               <p className="text-sm text-[#57534E] leading-relaxed">
-                Una vez aprobada o editada la letra, la voz se integra en la
-                atmósfera acústica para escuchar al instante y descargar en WAV.
+                Cada estrofa entra exactamente al inicio del compás, con
+                estribillo más amplio, interludio instrumental y descarga en
+                WAV.
               </p>
             </div>
           </div>

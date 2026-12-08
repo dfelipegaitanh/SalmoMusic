@@ -4,12 +4,14 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type {
-  AtmosphereStyle,
   ChordStep,
   ComposeSongRequest,
   GenerateLyricsRequest,
   LyricSection,
   MusicalArrangement,
+  RhythmStyle,
+  SectionVocalClip,
+  TimeSignature,
   VoiceOption,
 } from './src/types/song.ts';
 
@@ -37,11 +39,13 @@ const ttsAi = new GoogleGenAI({
   },
 });
 
-const VALID_ATMOSPHERES: AtmosphereStyle[] = [
-  'piano-cuerdas',
-  'guitarra-acustica',
-  'arpa-atmosfera',
-  'coro-sereno',
+const VALID_RHYTHMS: RhythmStyle[] = [
+  'balada-acustica',
+  'vals-sereno',
+  'bossa-suave',
+  'lofi-contemplativo',
+  'folk-adoracion',
+  'piano-clasico',
 ];
 
 const VALID_VOICES: VoiceOption[] = [
@@ -52,220 +56,197 @@ const VALID_VOICES: VoiceOption[] = [
   'instrumental',
 ];
 
-const FALLBACK_PROGRESSIONS: Record<
-  AtmosphereStyle,
-  { keyName: string; chords: ChordStep[] }
+const RHYTHM_META: Record<
+  RhythmStyle,
+  { timeSignature: TimeSignature; description: string; defaultBpm: number }
 > = {
-  'piano-cuerdas': {
-    keyName: 'Re Mayor (D)',
-    chords: [
-      {
-        symbol: 'Dmaj7',
-        bassMidi: 38,
-        padMidi: [50, 57, 61, 66],
-        arpeggioMidi: [62, 66, 69, 73, 69, 66],
-        melodyMidi: [74, 73, 69],
-        bars: 1,
-      },
-      {
-        symbol: 'Bm9',
-        bassMidi: 47,
-        padMidi: [47, 54, 57, 61],
-        arpeggioMidi: [59, 62, 66, 69, 66, 62],
-        melodyMidi: [73, 71, 69],
-        bars: 1,
-      },
-      {
-        symbol: 'Gmaj7',
-        bassMidi: 43,
-        padMidi: [55, 59, 62, 66],
-        arpeggioMidi: [67, 71, 74, 78, 74, 71],
-        melodyMidi: [71, 74, 73],
-        bars: 1,
-      },
-      {
-        symbol: 'A6sus4',
-        bassMidi: 45,
-        padMidi: [52, 57, 62, 66],
-        arpeggioMidi: [64, 69, 73, 76, 73, 69],
-        melodyMidi: [73, 69, 66],
-        bars: 1,
-      },
-    ],
+  'balada-acustica': {
+    timeSignature: '4/4',
+    description: 'balada acústica cálida con guitarra rasgueada, bajo y percusión suave en 4/4',
+    defaultBpm: 72,
   },
-  'guitarra-acustica': {
-    keyName: 'Sol Mayor (G)',
-    chords: [
-      {
-        symbol: 'Gadd9',
-        bassMidi: 43,
-        padMidi: [55, 59, 62, 69],
-        arpeggioMidi: [55, 62, 67, 69, 71, 67],
-        melodyMidi: [71, 74, 71],
-        bars: 1,
-      },
-      {
-        symbol: 'Em9',
-        bassMidi: 40,
-        padMidi: [52, 55, 59, 66],
-        arpeggioMidi: [52, 59, 64, 66, 67, 64],
-        melodyMidi: [67, 71, 69],
-        bars: 1,
-      },
-      {
-        symbol: 'Cmaj7',
-        bassMidi: 48,
-        padMidi: [52, 55, 59, 64],
-        arpeggioMidi: [60, 64, 67, 71, 67, 64],
-        melodyMidi: [71, 69, 67],
-        bars: 1,
-      },
-      {
-        symbol: 'Dsus2',
-        bassMidi: 38,
-        padMidi: [50, 57, 62, 64],
-        arpeggioMidi: [62, 66, 69, 74, 69, 66],
-        melodyMidi: [69, 67, 66],
-        bars: 1,
-      },
-    ],
+  'vals-sereno': {
+    timeSignature: '3/4',
+    description: 'vals tranquilo en compás 3/4 con piano envolvente, cuerdas y escobillas',
+    defaultBpm: 76,
   },
-  'arpa-atmosfera': {
-    keyName: 'Fa Mayor (F)',
-    chords: [
-      {
-        symbol: 'Fmaj7',
-        bassMidi: 41,
-        padMidi: [53, 57, 60, 64],
-        arpeggioMidi: [65, 69, 72, 76, 72, 69],
-        melodyMidi: [72, 76, 74],
-        bars: 1,
-      },
-      {
-        symbol: 'Dm9',
-        bassMidi: 38,
-        padMidi: [50, 53, 57, 64],
-        arpeggioMidi: [62, 65, 69, 72, 69, 65],
-        melodyMidi: [72, 69, 67],
-        bars: 1,
-      },
-      {
-        symbol: 'Bbmaj7',
-        bassMidi: 46,
-        padMidi: [53, 58, 62, 65],
-        arpeggioMidi: [58, 62, 65, 69, 65, 62],
-        melodyMidi: [69, 70, 69],
-        bars: 1,
-      },
-      {
-        symbol: 'Cadd9',
-        bassMidi: 48,
-        padMidi: [52, 55, 60, 62],
-        arpeggioMidi: [60, 64, 67, 74, 67, 64],
-        melodyMidi: [67, 65, 64],
-        bars: 1,
-      },
-    ],
+  'bossa-suave': {
+    timeSignature: '4/4',
+    description: 'bossa nova suave y contemplativa con guitarra de nailon, piano eléctrico y clave ligera',
+    defaultBpm: 80,
   },
-  'coro-sereno': {
-    keyName: 'Do Mayor (C)',
-    chords: [
-      {
-        symbol: 'Cmaj9',
-        bassMidi: 48,
-        padMidi: [52, 55, 59, 62],
-        arpeggioMidi: [60, 64, 67, 71, 74, 71],
-        melodyMidi: [72, 71, 67],
-        bars: 1,
-      },
-      {
-        symbol: 'Am9',
-        bassMidi: 45,
-        padMidi: [52, 55, 59, 60],
-        arpeggioMidi: [57, 60, 64, 67, 71, 67],
-        melodyMidi: [69, 67, 64],
-        bars: 1,
-      },
-      {
-        symbol: 'Fmaj7',
-        bassMidi: 41,
-        padMidi: [53, 57, 60, 64],
-        arpeggioMidi: [65, 69, 72, 76, 72, 69],
-        melodyMidi: [72, 74, 72],
-        bars: 1,
-      },
-      {
-        symbol: 'G6sus4',
-        bassMidi: 43,
-        padMidi: [50, 55, 60, 64],
-        arpeggioMidi: [62, 67, 71, 74, 71, 67],
-        melodyMidi: [71, 69, 67],
-        bars: 1,
-      },
-    ],
+  'lofi-contemplativo': {
+    timeSignature: '4/4',
+    description: 'canción lo-fi serena con acordes de piano Rhodes, batería suave y bajo profundo',
+    defaultBpm: 74,
+  },
+  'folk-adoracion': {
+    timeSignature: '6/8',
+    description: 'balada folk contemplativa en 6/8 con guitarra acústica fluida, tambor cálido y coros suaves',
+    defaultBpm: 74,
+  },
+  'piano-clasico': {
+    timeSignature: '4/4',
+    description: 'canción íntima de piano de fieltro expresivo, chelo y melodía de cuerdas en 4/4',
+    defaultBpm: 66,
   },
 };
 
-const ATMOSPHERE_DESCRIPTIONS: Record<AtmosphereStyle, string> = {
-  'piano-cuerdas': 'piano íntimo con fieltro suave y cuerdas cálidas y pausadas',
-  'guitarra-acustica': 'guitarra acústica arpegiada con calidez orgánica y madera serena',
-  'arpa-atmosfera': 'arpa delicada con pads etéreos y destellos contemplativos',
-  'coro-sereno': 'armonías vocales suaves, órgano ambiental y resonancia de paz',
+const FALLBACK_PROGRESSIONS: Record<
+  RhythmStyle,
+  { keyName: string; verseChords: ChordStep[]; chorusChords: ChordStep[] }
+> = {
+  'balada-acustica': {
+    keyName: 'Sol Mayor (G)',
+    verseChords: [
+      { symbol: 'Gadd9', bassMidi: 43, padMidi: [55, 59, 62, 69], arpeggioMidi: [55, 62, 67, 69, 71, 67], melodyMidi: [71, 74, 71, 69], bars: 1 },
+      { symbol: 'Em7', bassMidi: 40, padMidi: [52, 55, 59, 62], arpeggioMidi: [52, 59, 64, 67, 71, 67], melodyMidi: [67, 69, 71, 67], bars: 1 },
+      { symbol: 'Cmaj7', bassMidi: 48, padMidi: [52, 55, 59, 64], arpeggioMidi: [60, 64, 67, 71, 67, 64], melodyMidi: [71, 69, 67, 64], bars: 1 },
+      { symbol: 'Dsus4', bassMidi: 38, padMidi: [50, 55, 57, 62], arpeggioMidi: [62, 67, 69, 74, 69, 66], melodyMidi: [69, 67, 66, 62], bars: 1 },
+    ],
+    chorusChords: [
+      { symbol: 'Cmaj7', bassMidi: 48, padMidi: [55, 60, 64, 71], arpeggioMidi: [60, 64, 67, 71, 76, 71], melodyMidi: [76, 74, 71, 72], bars: 1 },
+      { symbol: 'G/B', bassMidi: 47, padMidi: [55, 59, 62, 67], arpeggioMidi: [59, 62, 67, 71, 74, 71], melodyMidi: [74, 71, 69, 67], bars: 1 },
+      { symbol: 'Am9', bassMidi: 45, padMidi: [52, 57, 60, 67], arpeggioMidi: [57, 60, 64, 67, 71, 67], melodyMidi: [72, 71, 69, 67], bars: 1 },
+      { symbol: 'D6', bassMidi: 38, padMidi: [54, 57, 62, 66], arpeggioMidi: [62, 66, 69, 74, 71, 69], melodyMidi: [74, 73, 71, 69], bars: 1 },
+    ],
+  },
+  'vals-sereno': {
+    keyName: 'Re Mayor (D)',
+    verseChords: [
+      { symbol: 'Dmaj7', bassMidi: 38, padMidi: [50, 57, 61, 66], arpeggioMidi: [62, 66, 69, 73, 69, 66], melodyMidi: [74, 73, 69], bars: 1 },
+      { symbol: 'Bm7', bassMidi: 47, padMidi: [50, 54, 57, 62], arpeggioMidi: [59, 62, 66, 69, 66, 62], melodyMidi: [71, 69, 66], bars: 1 },
+      { symbol: 'Gmaj7', bassMidi: 43, padMidi: [55, 59, 62, 66], arpeggioMidi: [67, 71, 74, 78, 74, 71], melodyMidi: [71, 74, 73], bars: 1 },
+      { symbol: 'A7sus4', bassMidi: 45, padMidi: [52, 55, 62, 64], arpeggioMidi: [64, 69, 73, 76, 73, 69], melodyMidi: [73, 69, 66], bars: 1 },
+    ],
+    chorusChords: [
+      { symbol: 'Gmaj7', bassMidi: 43, padMidi: [55, 59, 62, 66], arpeggioMidi: [62, 67, 71, 74, 78, 74], melodyMidi: [78, 76, 74], bars: 1 },
+      { symbol: 'Aadd9', bassMidi: 45, padMidi: [52, 57, 61, 64], arpeggioMidi: [61, 64, 69, 73, 76, 73], melodyMidi: [76, 74, 73], bars: 1 },
+      { symbol: 'F#m7', bassMidi: 42, padMidi: [54, 57, 61, 64], arpeggioMidi: [61, 66, 69, 73, 69, 66], melodyMidi: [73, 71, 69], bars: 1 },
+      { symbol: 'Bm9', bassMidi: 47, padMidi: [50, 54, 57, 61], arpeggioMidi: [59, 62, 66, 69, 73, 69], melodyMidi: [74, 73, 71], bars: 1 },
+    ],
+  },
+  'bossa-suave': {
+    keyName: 'Fa Mayor (F)',
+    verseChords: [
+      { symbol: 'Fmaj7', bassMidi: 41, padMidi: [53, 57, 60, 64], arpeggioMidi: [65, 69, 72, 76, 72, 69], melodyMidi: [72, 76, 74, 72], bars: 1 },
+      { symbol: 'Dm9', bassMidi: 38, padMidi: [53, 57, 60, 64], arpeggioMidi: [62, 65, 69, 72, 76, 72], melodyMidi: [74, 72, 69, 67], bars: 1 },
+      { symbol: 'Gm9', bassMidi: 43, padMidi: [53, 58, 62, 65], arpeggioMidi: [58, 62, 65, 69, 65, 62], melodyMidi: [69, 70, 69, 65], bars: 1 },
+      { symbol: 'C13', bassMidi: 48, padMidi: [52, 58, 62, 69], arpeggioMidi: [60, 64, 67, 70, 74, 70], melodyMidi: [72, 70, 69, 67], bars: 1 },
+    ],
+    chorusChords: [
+      { symbol: 'Bbmaj7', bassMidi: 46, padMidi: [53, 58, 62, 65], arpeggioMidi: [58, 62, 65, 69, 74, 69], melodyMidi: [74, 72, 70, 69], bars: 1 },
+      { symbol: 'Am7', bassMidi: 45, padMidi: [52, 55, 60, 64], arpeggioMidi: [60, 64, 67, 72, 67, 64], melodyMidi: [72, 70, 69, 67], bars: 1 },
+      { symbol: 'Gm7', bassMidi: 43, padMidi: [53, 55, 58, 62], arpeggioMidi: [58, 62, 65, 67, 70, 67], melodyMidi: [70, 69, 67, 65], bars: 1 },
+      { symbol: 'C9', bassMidi: 48, padMidi: [52, 58, 62, 67], arpeggioMidi: [60, 64, 67, 70, 74, 70], melodyMidi: [72, 69, 67, 65], bars: 1 },
+    ],
+  },
+  'lofi-contemplativo': {
+    keyName: 'Do Mayor (C)',
+    verseChords: [
+      { symbol: 'Cmaj9', bassMidi: 48, padMidi: [52, 55, 59, 62], arpeggioMidi: [60, 64, 67, 71, 74, 71], melodyMidi: [74, 72, 71, 67], bars: 1 },
+      { symbol: 'Am9', bassMidi: 45, padMidi: [52, 55, 59, 64], arpeggioMidi: [57, 60, 64, 67, 71, 67], melodyMidi: [71, 69, 67, 64], bars: 1 },
+      { symbol: 'Fmaj9', bassMidi: 41, padMidi: [53, 57, 60, 64], arpeggioMidi: [65, 69, 72, 76, 72, 69], melodyMidi: [72, 74, 72, 69], bars: 1 },
+      { symbol: 'G13', bassMidi: 43, padMidi: [53, 59, 64, 67], arpeggioMidi: [62, 67, 71, 74, 71, 67], melodyMidi: [71, 69, 67, 64], bars: 1 },
+    ],
+    chorusChords: [
+      { symbol: 'Fmaj7', bassMidi: 41, padMidi: [53, 57, 60, 64], arpeggioMidi: [60, 65, 69, 72, 76, 72], melodyMidi: [76, 74, 72, 69], bars: 1 },
+      { symbol: 'Em7', bassMidi: 40, padMidi: [52, 55, 59, 62], arpeggioMidi: [59, 64, 67, 71, 74, 71], melodyMidi: [74, 72, 71, 67], bars: 1 },
+      { symbol: 'Dm9', bassMidi: 38, padMidi: [53, 57, 60, 64], arpeggioMidi: [62, 65, 69, 72, 76, 72], melodyMidi: [72, 71, 69, 67], bars: 1 },
+      { symbol: 'G9sus4', bassMidi: 43, padMidi: [53, 57, 60, 67], arpeggioMidi: [62, 67, 72, 74, 71, 67], melodyMidi: [74, 72, 71, 72], bars: 1 },
+    ],
+  },
+  'folk-adoracion': {
+    keyName: 'La Mayor (A)',
+    verseChords: [
+      { symbol: 'Aadd9', bassMidi: 45, padMidi: [52, 57, 59, 64], arpeggioMidi: [57, 61, 64, 69, 71, 64], melodyMidi: [73, 71, 69, 64], bars: 1 },
+      { symbol: 'F#m7', bassMidi: 42, padMidi: [54, 57, 61, 64], arpeggioMidi: [54, 61, 64, 69, 64, 61], melodyMidi: [69, 71, 73, 69], bars: 1 },
+      { symbol: 'Dmaj7', bassMidi: 38, padMidi: [54, 57, 61, 62], arpeggioMidi: [62, 66, 69, 73, 69, 66], melodyMidi: [73, 71, 69, 66], bars: 1 },
+      { symbol: 'Esus4', bassMidi: 40, padMidi: [52, 57, 59, 64], arpeggioMidi: [64, 68, 71, 76, 71, 68], melodyMidi: [71, 69, 68, 64], bars: 1 },
+    ],
+    chorusChords: [
+      { symbol: 'Dadd9', bassMidi: 38, padMidi: [54, 57, 62, 64], arpeggioMidi: [62, 66, 69, 74, 76, 74], melodyMidi: [76, 74, 73, 71], bars: 1 },
+      { symbol: 'A/C#', bassMidi: 49, padMidi: [52, 57, 61, 64], arpeggioMidi: [61, 64, 69, 73, 76, 73], melodyMidi: [73, 71, 69, 68], bars: 1 },
+      { symbol: 'Bm7', bassMidi: 47, padMidi: [50, 54, 57, 62], arpeggioMidi: [59, 62, 66, 69, 74, 69], melodyMidi: [74, 73, 71, 69], bars: 1 },
+      { symbol: 'E6', bassMidi: 40, padMidi: [52, 56, 59, 61], arpeggioMidi: [64, 68, 71, 73, 76, 71], melodyMidi: [76, 73, 71, 69], bars: 1 },
+    ],
+  },
+  'piano-clasico': {
+    keyName: 'Re Mayor (D)',
+    verseChords: [
+      { symbol: 'Dmaj7', bassMidi: 38, padMidi: [50, 57, 61, 66], arpeggioMidi: [62, 66, 69, 73, 69, 66], melodyMidi: [74, 73, 69, 66], bars: 1 },
+      { symbol: 'Bm9', bassMidi: 47, padMidi: [50, 54, 57, 61], arpeggioMidi: [59, 62, 66, 69, 66, 62], melodyMidi: [73, 71, 69, 66], bars: 1 },
+      { symbol: 'Gmaj7', bassMidi: 43, padMidi: [55, 59, 62, 66], arpeggioMidi: [67, 71, 74, 78, 74, 71], melodyMidi: [71, 74, 73, 71], bars: 1 },
+      { symbol: 'A6sus4', bassMidi: 45, padMidi: [52, 57, 62, 66], arpeggioMidi: [64, 69, 73, 76, 73, 69], melodyMidi: [73, 69, 66, 64], bars: 1 },
+    ],
+    chorusChords: [
+      { symbol: 'Gmaj7', bassMidi: 43, padMidi: [55, 59, 62, 66], arpeggioMidi: [62, 67, 71, 74, 78, 74], melodyMidi: [78, 76, 74, 73], bars: 1 },
+      { symbol: 'D/F#', bassMidi: 42, padMidi: [54, 57, 62, 66], arpeggioMidi: [62, 66, 69, 74, 78, 74], melodyMidi: [74, 73, 71, 69], bars: 1 },
+      { symbol: 'Em9', bassMidi: 40, padMidi: [52, 55, 59, 66], arpeggioMidi: [59, 64, 67, 71, 74, 71], melodyMidi: [74, 73, 71, 67], bars: 1 },
+      { symbol: 'Aadd9', bassMidi: 45, padMidi: [52, 57, 61, 64], arpeggioMidi: [61, 64, 69, 73, 76, 73], melodyMidi: [76, 74, 73, 74], bars: 1 },
+    ],
+  },
 };
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, Math.round(val)));
 }
 
+function sanitizeChordList(
+  rawList: ChordStep[] | undefined,
+  fallback: ChordStep[]
+): ChordStep[] {
+  if (!Array.isArray(rawList) || rawList.length < 4) return fallback;
+  const valid: ChordStep[] = [];
+  for (const c of rawList.slice(0, 6)) {
+    if (
+      c &&
+      typeof c.symbol === 'string' &&
+      typeof c.bassMidi === 'number' &&
+      Array.isArray(c.padMidi) &&
+      c.padMidi.length >= 3 &&
+      Array.isArray(c.arpeggioMidi) &&
+      c.arpeggioMidi.length >= 4
+    ) {
+      const bassMidi = clamp(c.bassMidi, 36, 52);
+      const padMidi = c.padMidi
+        .slice(0, 4)
+        .map((n) => clamp(Number(n) || 60, 48, 72));
+      const arpeggioMidi = c.arpeggioMidi
+        .slice(0, 6)
+        .map((n) => clamp(Number(n) || 64, 54, 81));
+      const melodyMidi =
+        Array.isArray(c.melodyMidi) && c.melodyMidi.length >= 3
+          ? c.melodyMidi
+              .slice(0, 4)
+              .map((n) => clamp(Number(n) || 71, 62, 84))
+          : arpeggioMidi.slice(1, 5);
+
+      valid.push({
+        symbol: c.symbol.trim().slice(0, 12) || 'Cmaj7',
+        bassMidi,
+        padMidi,
+        arpeggioMidi,
+        melodyMidi,
+        bars: 1,
+      });
+    }
+  }
+  return valid.length >= 4 ? valid : fallback;
+}
+
 function sanitizeArrangement(
   raw: Partial<MusicalArrangement> | undefined,
-  atmosphere: AtmosphereStyle,
+  rhythm: RhythmStyle,
   targetBpm: number
 ): MusicalArrangement {
   const safeBpm = clamp(
     typeof raw?.bpm === 'number' ? raw.bpm : targetBpm,
-    56,
-    76
+    58,
+    88
   );
-  const fallback = FALLBACK_PROGRESSIONS[atmosphere];
-
-  const validChords: ChordStep[] = [];
-  if (Array.isArray(raw?.chords) && raw.chords.length >= 4) {
-    for (const c of raw.chords.slice(0, 8)) {
-      if (
-        c &&
-        typeof c.symbol === 'string' &&
-        typeof c.bassMidi === 'number' &&
-        Array.isArray(c.padMidi) &&
-        c.padMidi.length >= 3 &&
-        Array.isArray(c.arpeggioMidi) &&
-        c.arpeggioMidi.length >= 4
-      ) {
-        const bassMidi = clamp(c.bassMidi, 36, 52);
-        const padMidi = c.padMidi
-          .slice(0, 4)
-          .map((n) => clamp(Number(n) || 60, 48, 72));
-        const arpeggioMidi = c.arpeggioMidi
-          .slice(0, 6)
-          .map((n) => clamp(Number(n) || 64, 55, 81));
-        const melodyMidi =
-          Array.isArray(c.melodyMidi) && c.melodyMidi.length >= 2
-            ? c.melodyMidi
-                .slice(0, 4)
-                .map((n) => clamp(Number(n) || 69, 60, 84))
-            : arpeggioMidi.slice(1, 4);
-
-        validChords.push({
-          symbol: c.symbol.trim().slice(0, 12) || 'Cmaj7',
-          bassMidi,
-          padMidi,
-          arpeggioMidi,
-          melodyMidi,
-          bars: clamp(typeof c.bars === 'number' ? c.bars : 1, 1, 2),
-        });
-      }
-    }
-  }
+  const fallback = FALLBACK_PROGRESSIONS[rhythm];
+  const meta = RHYTHM_META[rhythm];
 
   return {
     keyName:
@@ -273,10 +254,12 @@ function sanitizeArrangement(
         ? raw.keyName.trim().slice(0, 32)
         : fallback.keyName,
     bpm: safeBpm,
-    atmosphere,
+    rhythm,
+    timeSignature: meta.timeSignature,
     introBars: 2,
     outroBars: 2,
-    chords: validChords.length >= 4 ? validChords : fallback.chords,
+    verseChords: sanitizeChordList(raw?.verseChords, fallback.verseChords),
+    chorusChords: sanitizeChordList(raw?.chorusChords, fallback.chorusChords),
   };
 }
 
@@ -288,49 +271,45 @@ function estimateWavDurationSeconds(wavBuffer: Buffer): number {
       return Math.max(1, dataBytes / byteRate);
     }
   }
-  // Fallback for 24kHz mono 16-bit PCM (48,000 bytes/sec)
   return Math.max(1, (wavBuffer.length - 44) / 48000);
 }
 
-function buildVocalPerformanceScript(sections: LyricSection[]): string {
-  const parts: string[] = [];
-  for (const section of sections) {
-    const cleanLines = section.lines
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
-    if (cleanLines.length === 0) continue;
-    // Join lines with gentle cadence punctuation and breathing space between stanzas
-    const stanzaText = cleanLines
-      .map((line) => (/[.,;!?…]$/.test(line) ? line : `${line},`))
-      .join(' ... ');
-    parts.push(stanzaText);
-  }
-  return parts.join(' <breath> ... ');
+function buildSectionScript(section: LyricSection): string {
+  const cleanLines = section.lines
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  return cleanLines
+    .map((line, i) => {
+      const end = /[.,;!?…]$/.test(line) ? line : `${line},`;
+      return i === cleanLines.length - 1 ? end.replace(/,$/, '.') : end;
+    })
+    .join(' ... ');
 }
 
-function getVoiceStyleDirection(
+function getSectionVoiceDirection(
   voice: VoiceOption,
-  atmosphere: AtmosphereStyle,
-  bpm: number
+  rhythm: RhythmStyle,
+  bpm: number,
+  section: LyricSection
 ): string {
-  const paceDesc =
-    bpm <= 62
-      ? 'very slow, meditative, unhurried cadence'
-      : bpm <= 70
-        ? 'calm, gentle, unhurried lyrical cadence'
-        : 'soft, flowing, peaceful poetic cadence';
+  const isChorus =
+    section.label.toLowerCase().includes('estribillo') ||
+    section.dynamic === 'elevado';
 
   const voiceTone: Record<Exclude<VoiceOption, 'instrumental'>, string> = {
-    Kore: 'Warm, tender female contemplative voice with soft breathy resonance',
-    Zephyr: 'Luminous, serene, delicate female voice with peaceful intimacy',
-    Charon: 'Deep, warm, comforting male voice with gentle acoustic presence',
-    Fenrir: 'Calm, reflective, steady male baritone with tender sincerity',
+    Kore: 'Warm, melodic Spanish indie-folk female singer voice with gentle vibrato and lyrical phrasing',
+    Zephyr: 'Soft, airy, crystalline Spanish acoustic female vocalist with tender musical phrasing',
+    Charon: 'Deep, warm, soulful Spanish acoustic male singer voice with smooth lyrical sustain',
+    Fenrir: 'Intimate, heartfelt Spanish baritone singer voice with relaxed rhythmic phrasing',
   };
 
-  const timbre =
-    voice === 'instrumental' ? '' : voiceTone[voice];
+  const timbre = voice === 'instrumental' ? '' : voiceTone[voice];
+  const grooveFeel = RHYTHM_META[rhythm].description;
+  const energy = isChorus
+    ? 'Lift your tone slightly with warm emotional fullness and flowing melodic cadence for the chorus.'
+    : 'Keep the delivery intimate, rhythmic, and gently melodic for the verse, sustaining vowels musically.';
 
-  return `${timbre}. Deliver these Spanish song lyrics in a ${paceDesc}, softly melodic and deeply soothing, like an intimate acoustic psalm accompanied by ${ATMOSPHERE_DESCRIPTIONS[atmosphere]}. Pause gently between phrases and let every image breathe with stillness and warmth.`;
+  return `${timbre}. Perform these Spanish song lyrics with musical, rhythmic, gently sung-lyrical cadence at ${bpm} BPM fitting a ${grooveFeel}. Do NOT read dryly like prose or news—stretch final vowels softly, keep a steady musical pulse, and let each line flow like a serene song. ${energy}`;
 }
 
 function isTransientError(err: unknown): boolean {
@@ -349,7 +328,7 @@ function isTransientError(err: unknown): boolean {
 
 async function withRetry<T>(
   fn: () => Promise<T>,
-  maxAttempts = 3,
+  maxAttempts = 2,
   baseDelayMs = 600
 ): Promise<T> {
   let lastErr: unknown;
@@ -369,6 +348,24 @@ async function withRetry<T>(
   throw lastErr;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error('503 UNAVAILABLE timeout')),
+      ms
+    );
+    promise
+      .then((val) => {
+        clearTimeout(timer);
+        resolve(val);
+      })
+      .catch((err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+  });
+}
+
 function parseJsonResponse(raw: string): Record<string, unknown> {
   const trimmed = raw.trim();
   const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
@@ -381,7 +378,11 @@ function extractGeminiErrorMessage(err: unknown): {
   message: string;
 } {
   const raw = err instanceof Error ? err.message : String(err);
-  if (raw.includes('API_KEY_INVALID') || raw.includes('PERMISSION_DENIED') || raw.includes('403')) {
+  if (
+    raw.includes('API_KEY_INVALID') ||
+    raw.includes('PERMISSION_DENIED') ||
+    raw.includes('403')
+  ) {
     return {
       status: 403,
       message:
@@ -409,9 +410,104 @@ function extractGeminiErrorMessage(err: unknown): {
   };
 }
 
+async function synthesizeSectionVocal(
+  section: LyricSection,
+  voice: Exclude<VoiceOption, 'instrumental'>,
+  rhythm: RhythmStyle,
+  bpm: number
+): Promise<SectionVocalClip> {
+  const script = buildSectionScript(section);
+  const styleInstruction = getSectionVoiceDirection(voice, rhythm, bpm, section);
+
+  let base64Audio: string | undefined;
+
+  try {
+    const ttsResponse = await withTimeout(
+      ttsAi.models.generateContent({
+        model: 'gemini-3.8-flash-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: script,
+                speechMetadata: { style: styleInstruction },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: voice },
+            },
+          },
+        },
+      }),
+      18000
+    );
+
+    base64Audio =
+      ttsResponse.candidates?.[0]?.content?.parts?.find(
+        (p) => p.inlineData?.data
+      )?.inlineData?.data;
+  } catch (primaryErr) {
+    console.warn(
+      `Fallback TTS para ${section.label} con gemini-3.8-flash-lite-tts:`,
+      primaryErr
+    );
+    const fallbackResponse = await withRetry(
+      () =>
+        ttsAi.models.generateContent({
+          model: 'gemini-3.8-flash-lite-tts',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: script,
+                  speechMetadata: { style: styleInstruction },
+                },
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: voice },
+              },
+            },
+          },
+        }),
+      2,
+      600
+    );
+
+    base64Audio =
+      fallbackResponse.candidates?.[0]?.content?.parts?.find(
+        (p) => p.inlineData?.data
+      )?.inlineData?.data;
+  }
+
+  if (!base64Audio) {
+    throw new Error(`No se recibió audio para ${section.label}.`);
+  }
+
+  const wavBuffer = Buffer.from(base64Audio, 'base64');
+  const durationSec = estimateWavDurationSeconds(wavBuffer);
+
+  return {
+    sectionId: section.id,
+    audioDataUrl: `data:audio/wav;base64,${base64Audio}`,
+    durationSec,
+  };
+}
+
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '8mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true });
@@ -439,16 +535,17 @@ async function startServer() {
         return;
       }
 
-      const atmosphere: AtmosphereStyle = VALID_ATMOSPHERES.includes(
-        body.atmosphere as AtmosphereStyle
+      const rhythm: RhythmStyle = VALID_RHYTHMS.includes(
+        body.rhythm as RhythmStyle
       )
-        ? (body.atmosphere as AtmosphereStyle)
-        : 'piano-cuerdas';
+        ? (body.rhythm as RhythmStyle)
+        : 'balada-acustica';
 
+      const meta = RHYTHM_META[rhythm];
       const targetBpm = clamp(
-        typeof body.targetBpm === 'number' ? body.targetBpm : 66,
-        56,
-        76
+        typeof body.targetBpm === 'number' ? body.targetBpm : meta.defaultBpm,
+        58,
+        88
       );
 
       if (!process.env.GEMINI_API_KEY) {
@@ -459,62 +556,68 @@ async function startServer() {
         return;
       }
 
-      const prompt = `Transforma el siguiente salmo o pensamiento en una letra de canción poética en español, pensada para un ritmo tranquilo (${targetBpm} BPM) con atmósfera de ${ATMOSPHERE_DESCRIPTIONS[atmosphere]}.
+      const prompt = `Transforma el siguiente salmo o pensamiento en una verdadera letra de canción en español con métrica musical, ritmo cantable y rima natural, diseñada para un ritmo tranquilo de tipo ${meta.description} (${targetBpm} BPM, compás ${meta.timeSignature}).
 
 Texto de inspiración:
 """
 ${sourceText}
 """
 
-Requisitos para la letra y el arreglo musical:
-1. Escribe exclusivamente en español natural, poético, sereno y cantable, conservando fielmente el alma, las imágenes y el consuelo del texto original.
-2. Estructura la canción en exactamente 4 o 5 secciones claras: "Estrofa 1", "Estribillo", "Estrofa 2", "Puente" (opcional) y "Final".
-3. Cada sección debe tener entre 3 y 4 versos cortos y respirables (6 a 11 sílabas por verso), para que fluyan con calma y belleza en un tempo lento.
-4. Diseña una progresión armónica tranquila de 4 acordes consonantes y cálidos (usando acordes maj7, add9, sus2, m9 en una sola tonalidad coherente como Do Mayor, Re Mayor, Fa Mayor o Sol Mayor).
-5. En cada acorde proporciona notas MIDI válidas y armónicamente consonantes dentro de la tonalidad elegida:
+Requisitos musicales y poéticos:
+1. Escribe exclusivamente en español natural, cálido y cantable, conservando el alma y mensaje del texto original.
+2. Estructura la canción en exactamente 4 secciones: "Estrofa 1" (suave), "Estribillo" (elevado, memorable y pegadizo), "Estrofa 2" (calido) y "Final" (suave, resolutivo).
+3. Cada sección debe tener 4 versos con métrica equilibrada (7 a 10 sílabas por verso) y rima asonante o consonante suave para que se sienta como una canción real y no como prosa.
+4. Compón DOS progresiones armónicas complementarias en la misma tonalidad (4 acordes para las estrofas en verseChords y 4 acordes con mayor apertura emocional para el estribillo en chorusChords), usando acordes cálidos (maj7, add9, m7, sus4).
+5. En cada acorde incluye notas MIDI consonantes y melódicas:
    - bassMidi: 1 nota grave (36 a 50)
-   - padMidi: 4 notas cálidas del acorde (48 a 70)
-   - arpeggioMidi: 6 notas para arpegio suave ascendente y descendente (57 a 79)
-   - melodyMidi: 3 notas suaves de melodía diatónica (64 a 81)
-   - bars: 1 compás por acorde.`;
+   - padMidi: 4 notas del acorde (48 a 70)
+   - arpeggioMidi: 6 notas para acompañamiento (54 a 78)
+   - melodyMidi: 4 notas de una melodía cantable y memorable (64 a 81)
+   - bars: 1.`;
+
+      const chordSchema = {
+        type: Type.OBJECT,
+        properties: {
+          symbol: { type: Type.STRING },
+          bassMidi: { type: Type.INTEGER },
+          padMidi: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+          arpeggioMidi: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+          melodyMidi: { type: Type.ARRAY, items: { type: Type.INTEGER } },
+          bars: { type: Type.INTEGER },
+        },
+        required: [
+          'symbol',
+          'bassMidi',
+          'padMidi',
+          'arpeggioMidi',
+          'melodyMidi',
+          'bars',
+        ],
+      };
 
       const lyricsResponseSchema = {
         type: Type.OBJECT,
         properties: {
           title: {
             type: Type.STRING,
-            description:
-              'Título poético y sobrio de la canción en español (2 a 6 palabras).',
+            description: 'Título poético y musical de la canción (2 a 6 palabras).',
           },
           subtitle: {
             type: Type.STRING,
-            description:
-              'Breve subtítulo o referencia espiritual/poética (máx. 10 palabras).',
+            description: 'Breve subtítulo de inspiración (máx. 10 palabras).',
           },
           mood: {
             type: Type.STRING,
-            description:
-              'Descripción breve del carácter emocional (ej. Paz serena y refugio).',
+            description: 'Carácter emocional (ej. Serenidad y consuelo).',
           },
           sections: {
             type: Type.ARRAY,
             items: {
               type: Type.OBJECT,
               properties: {
-                label: {
-                  type: Type.STRING,
-                  description:
-                    'Nombre de la sección: Estrofa 1, Estribillo, Estrofa 2, Puente o Final.',
-                },
-                dynamic: {
-                  type: Type.STRING,
-                  description: 'Intensidad musical: suave, calido o elevado.',
-                },
-                lines: {
-                  type: Type.ARRAY,
-                  items: { type: Type.STRING },
-                  description: 'Versos poéticos cortos y cantables.',
-                },
+                label: { type: Type.STRING },
+                dynamic: { type: Type.STRING },
+                lines: { type: Type.ARRAY, items: { type: Type.STRING } },
               },
               required: ['label', 'dynamic', 'lines'],
             },
@@ -522,71 +625,19 @@ Requisitos para la letra y el arreglo musical:
           arrangement: {
             type: Type.OBJECT,
             properties: {
-              keyName: {
-                type: Type.STRING,
-                description: 'Tonalidad musical en español, ej. Re Mayor (D).',
-              },
-              bpm: {
-                type: Type.INTEGER,
-                description: 'Tempo tranquilo entre 56 y 76 BPM.',
-              },
-              chords: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    symbol: { type: Type.STRING },
-                    bassMidi: { type: Type.INTEGER },
-                    padMidi: {
-                      type: Type.ARRAY,
-                      items: { type: Type.INTEGER },
-                    },
-                    arpeggioMidi: {
-                      type: Type.ARRAY,
-                      items: { type: Type.INTEGER },
-                    },
-                    melodyMidi: {
-                      type: Type.ARRAY,
-                      items: { type: Type.INTEGER },
-                    },
-                    bars: { type: Type.INTEGER },
-                  },
-                  required: [
-                    'symbol',
-                    'bassMidi',
-                    'padMidi',
-                    'arpeggioMidi',
-                    'melodyMidi',
-                    'bars',
-                  ],
-                },
-              },
+              keyName: { type: Type.STRING },
+              bpm: { type: Type.INTEGER },
+              verseChords: { type: Type.ARRAY, items: chordSchema },
+              chorusChords: { type: Type.ARRAY, items: chordSchema },
             },
-            required: ['keyName', 'bpm', 'chords'],
+            required: ['keyName', 'bpm', 'verseChords', 'chorusChords'],
           },
         },
         required: ['title', 'subtitle', 'mood', 'sections', 'arrangement'],
       };
 
       const systemInstruction =
-        'Eres un compositor lírico y arreglista de música acústica contemplativa en español. Creas letras sobrias, profundas, cantables y llenas de paz, junto con progresiones armónicas diatónicas suaves y exactas en notas MIDI.';
-
-      const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
-        new Promise<T>((resolve, reject) => {
-          const timer = setTimeout(
-            () => reject(new Error('503 UNAVAILABLE timeout')),
-            ms
-          );
-          promise
-            .then((val) => {
-              clearTimeout(timer);
-              resolve(val);
-            })
-            .catch((err) => {
-              clearTimeout(timer);
-              reject(err);
-            });
-        });
+        'Eres un cantautor y arreglista de canciones acústicas tranquilas en español. Escribes letras con ritmo, musicalidad y estribillos memorables, junto con arreglos armónicos diatónicos en MIDI diferenciando estrofas y estribillo.';
 
       let response;
       try {
@@ -645,6 +696,7 @@ Requisitos para la letra y el arreglo musical:
 
       const sections: LyricSection[] = (parsed.sections ?? [])
         .filter((s) => Array.isArray(s.lines) && s.lines.length > 0)
+        .slice(0, 5)
         .map((s, idx) => ({
           id: `sec-${idx + 1}`,
           label: (s.label || `Estrofa ${idx + 1}`).trim(),
@@ -665,14 +717,14 @@ Requisitos para la letra y el arreglo musical:
 
       const arrangement = sanitizeArrangement(
         parsed.arrangement,
-        atmosphere,
+        rhythm,
         targetBpm
       );
 
       res.json({
         title: (parsed.title || 'Canto de Quietud').trim(),
         subtitle: (parsed.subtitle || 'Inspirado en tu reflexión').trim(),
-        mood: (parsed.mood || 'Sereno y contemplativo').trim(),
+        mood: (parsed.mood || 'Sereno y melódico').trim(),
         sections,
         arrangement,
       });
@@ -686,7 +738,11 @@ Requisitos para la letra y el arreglo musical:
   app.post('/api/song/compose', async (req, res) => {
     try {
       const body = req.body as Partial<ComposeSongRequest>;
-      const sections = Array.isArray(body.sections) ? body.sections : [];
+      const sections = Array.isArray(body.sections)
+        ? body.sections.filter(
+            (s) => Array.isArray(s.lines) && s.lines.some((l) => l.trim().length > 0)
+          )
+        : [];
 
       if (sections.length === 0) {
         res.status(400).json({
@@ -695,16 +751,17 @@ Requisitos para la letra y el arreglo musical:
         return;
       }
 
-      const atmosphere: AtmosphereStyle = VALID_ATMOSPHERES.includes(
-        body.atmosphere as AtmosphereStyle
+      const rhythm: RhythmStyle = VALID_RHYTHMS.includes(
+        body.rhythm as RhythmStyle
       )
-        ? (body.atmosphere as AtmosphereStyle)
-        : 'piano-cuerdas';
+        ? (body.rhythm as RhythmStyle)
+        : 'balada-acustica';
 
+      const meta = RHYTHM_META[rhythm];
       const targetBpm = clamp(
-        typeof body.targetBpm === 'number' ? body.targetBpm : 66,
-        56,
-        76
+        typeof body.targetBpm === 'number' ? body.targetBpm : meta.defaultBpm,
+        58,
+        88
       );
 
       const voice: VoiceOption = VALID_VOICES.includes(
@@ -715,21 +772,13 @@ Requisitos para la letra y el arreglo musical:
 
       const arrangement = sanitizeArrangement(
         body.arrangement,
-        atmosphere,
+        rhythm,
         targetBpm
       );
 
       if (voice === 'instrumental') {
-        // Pure calm instrumental song duration (~68-85 seconds depending on BPM)
-        const beatSec = 60 / arrangement.bpm;
-        const totalBars =
-          arrangement.introBars +
-          arrangement.chords.reduce((sum, c) => sum + c.bars, 0) * 4 +
-          arrangement.outroBars;
-        const instrumentalDuration = Math.round(totalBars * 4 * beatSec);
         res.json({
-          vocalAudioDataUrl: null,
-          vocalDurationSec: instrumentalDuration,
+          sectionVocals: [],
           arrangement,
         });
         return;
@@ -743,109 +792,15 @@ Requisitos para la letra y el arreglo musical:
         return;
       }
 
-      const script = buildVocalPerformanceScript(sections);
-      if (!script) {
-        res.status(400).json({
-          error: 'La letra no contiene versos para interpretar.',
-        });
-        return;
-      }
-
-      const styleInstruction = getVoiceStyleDirection(
-        voice,
-        atmosphere,
-        arrangement.bpm
+      // Generate per-section vocal clips in parallel so each stanza aligns to musical bar boundaries
+      const sectionVocals = await Promise.all(
+        sections.map((section) =>
+          synthesizeSectionVocal(section, voice, rhythm, arrangement.bpm)
+        )
       );
 
-      let base64Audio: string | undefined;
-
-      try {
-        const ttsResponse = await withRetry(
-          () =>
-            ttsAi.models.generateContent({
-              model: 'gemini-3.8-flash-tts',
-              contents: [
-                {
-                  role: 'user',
-                  parts: [
-                    {
-                      text: script,
-                      speechMetadata: {
-                        style: styleInstruction,
-                      },
-                    },
-                  ],
-                },
-              ],
-              config: {
-                responseModalities: ['AUDIO'],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName: voice },
-                  },
-                },
-              },
-            }),
-          2,
-          600
-        );
-
-        base64Audio =
-          ttsResponse.candidates?.[0]?.content?.parts?.find(
-            (p) => p.inlineData?.data
-          )?.inlineData?.data;
-      } catch (primaryTtsErr) {
-        console.warn(
-          'Fallback a gemini-3.8-flash-lite-tts tras error en flash-tts:',
-          primaryTtsErr
-        );
-        const fallbackResponse = await withRetry(
-          () =>
-            ttsAi.models.generateContent({
-              model: 'gemini-3.8-flash-lite-tts',
-              contents: [
-                {
-                  role: 'user',
-                  parts: [
-                    {
-                      text: script.replaceAll('<breath>', '...'),
-                      speechMetadata: {
-                        style: styleInstruction,
-                      },
-                    },
-                  ],
-                },
-              ],
-              config: {
-                responseModalities: ['AUDIO'],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName: voice },
-                  },
-                },
-              },
-            }),
-          2,
-          600
-        );
-
-        base64Audio =
-          fallbackResponse.candidates?.[0]?.content?.parts?.find(
-            (p) => p.inlineData?.data
-          )?.inlineData?.data;
-      }
-
-      if (!base64Audio) {
-        throw new Error('No se recibió audio de voz desde el modelo.');
-      }
-
-      const wavBuffer = Buffer.from(base64Audio, 'base64');
-      const vocalDurationSec = estimateWavDurationSeconds(wavBuffer);
-      const vocalAudioDataUrl = `data:audio/wav;base64,${base64Audio}`;
-
       res.json({
-        vocalAudioDataUrl,
-        vocalDurationSec,
+        sectionVocals,
         arrangement,
       });
     } catch (err) {

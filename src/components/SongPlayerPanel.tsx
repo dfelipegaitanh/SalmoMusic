@@ -10,8 +10,8 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import type { CalmSongEngine } from '../audio/calmSongEngine';
-import { ATMOSPHERE_OPTIONS, VOICE_PROFILES } from '../data/inspirations';
-import type { MixerSettings, SongProject } from '../types/song';
+import { RHYTHM_OPTIONS, VOICE_PROFILES } from '../data/inspirations';
+import type { MixerSettings, RhythmStyle, SongProject } from '../types/song';
 import { CalmWaveform } from './CalmWaveform';
 
 const COVER_IMAGE_URL = '/src/assets/images/serene_dawn_water_1796692739582.jpg';
@@ -23,6 +23,7 @@ interface SongPlayerPanelProps {
   currentTime: number;
   duration: number;
   currentChord: string;
+  currentSectionLabel: string;
   mixer: MixerSettings;
   isExportingWav: boolean;
   isSaved: boolean;
@@ -30,6 +31,7 @@ interface SongPlayerPanelProps {
   onRestart: () => void;
   onSeek: (sec: number) => void;
   onMixerChange: (next: MixerSettings) => void;
+  onSwitchRhythmLive: (rhythm: RhythmStyle) => void;
   onDownloadWav: () => void;
   onSaveToLibrary: () => void;
 }
@@ -48,6 +50,7 @@ export function SongPlayerPanel({
   currentTime,
   duration,
   currentChord,
+  currentSectionLabel,
   mixer,
   isExportingWav,
   isSaved,
@@ -55,20 +58,23 @@ export function SongPlayerPanel({
   onRestart,
   onSeek,
   onMixerChange,
+  onSwitchRhythmLive,
   onDownloadWav,
   onSaveToLibrary,
 }: SongPlayerPanelProps) {
   const [imgError, setImgError] = useState(false);
   const [showMixer, setShowMixer] = useState(false);
 
-  const atmosphereLabel =
-    ATMOSPHERE_OPTIONS.find((a) => a.id === project.arrangement.atmosphere)
-      ?.label ?? 'Piano y Cuerdas';
-
+  const rhythmOption = RHYTHM_OPTIONS.find(
+    (r) => r.id === project.arrangement.rhythm
+  );
+  const rhythmLabel = rhythmOption?.label ?? 'Balada Acústica';
   const voiceLabel =
     VOICE_PROFILES.find((v) => v.id === project.voice)?.name ?? 'Elena';
 
-  const hasVocal = project.voice !== 'instrumental' && Boolean(project.vocalAudioDataUrl);
+  const hasVocal =
+    project.voice !== 'instrumental' &&
+    Boolean(project.sectionVocals && project.sectionVocals.length > 0);
 
   return (
     <section
@@ -109,14 +115,19 @@ export function SongPlayerPanel({
                   {project.arrangement.bpm} BPM
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>{atmosphereLabel}</span>
+                <span className="font-mono tabular-nums">
+                  {project.arrangement.timeSignature}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>{rhythmLabel}</span>
                 <span aria-hidden="true">·</span>
                 <span>{hasVocal ? `Voz: ${voiceLabel}` : 'Solo instrumental'}</span>
               </div>
             </div>
 
             <div className="flex items-center gap-2 text-xs text-[#57534E] shrink-0">
-              <span>Acorde</span>
+              <span>{currentSectionLabel}</span>
+              <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums font-medium text-[#1E3A4C]">
                 {currentChord}
               </span>
@@ -233,9 +244,35 @@ export function SongPlayerPanel({
         </div>
       </div>
 
+      {/* Instant Live Rhythm Switcher */}
+      <div className="mt-6 pt-5 border-t border-[#E6E3DC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <span className="text-xs font-medium text-[#57534E] shrink-0">
+          Probar otro ritmo al instante
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {RHYTHM_OPTIONS.map((opt) => {
+            const active = project.arrangement.rhythm === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onSwitchRhythmLive(opt.id)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 min-h-[34px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A4C]/40 ${
+                  active
+                    ? 'bg-[#1E3A4C] text-[#FAF9F6] border-[#1E3A4C]'
+                    : 'bg-[#FAF9F6] text-[#57534E] border-[#E6E3DC] hover:text-[#18181B] hover:border-[#CFCAC0]'
+                }`}
+              >
+                {opt.label} · {opt.timeSignature}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Expandable Calm Mix Controls */}
       {showMixer && (
-        <div className="mt-6 pt-6 border-t border-[#E6E3DC] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="mt-5 pt-5 border-t border-[#E6E3DC] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
           {hasVocal && (
             <label className="space-y-2 block">
               <div className="flex items-center justify-between text-xs">
@@ -251,7 +288,10 @@ export function SongPlayerPanel({
                 step={0.02}
                 value={mixer.vocalVolume}
                 onChange={(e) =>
-                  onMixerChange({ ...mixer, vocalVolume: Number(e.target.value) })
+                  onMixerChange({
+                    ...mixer,
+                    vocalVolume: Number(e.target.value),
+                  })
                 }
                 className="studio-slider w-full"
               />
@@ -260,21 +300,21 @@ export function SongPlayerPanel({
 
           <label className="space-y-2 block">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-[#18181B]">Instrumento principal</span>
+              <span className="font-medium text-[#18181B]">Ritmo y bajo</span>
               <span className="font-mono tabular-nums text-[#78716C]">
-                {Math.round(mixer.instrumentVolume * 100)}%
+                {Math.round(mixer.rhythmVolume * 100)}%
               </span>
             </div>
             <input
               type="range"
               min={0}
-              max={1.1}
+              max={1.2}
               step={0.02}
-              value={mixer.instrumentVolume}
+              value={mixer.rhythmVolume}
               onChange={(e) =>
                 onMixerChange({
                   ...mixer,
-                  instrumentVolume: Number(e.target.value),
+                  rhythmVolume: Number(e.target.value),
                 })
               }
               className="studio-slider w-full"
@@ -283,9 +323,9 @@ export function SongPlayerPanel({
 
           <label className="space-y-2 block">
             <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-[#18181B]">Cuerdas y atmósfera</span>
+              <span className="font-medium text-[#18181B]">Armonía</span>
               <span className="font-mono tabular-nums text-[#78716C]">
-                {Math.round(mixer.padVolume * 100)}%
+                {Math.round(mixer.harmonyVolume * 100)}%
               </span>
             </div>
             <input
@@ -293,9 +333,35 @@ export function SongPlayerPanel({
               min={0}
               max={1.1}
               step={0.02}
-              value={mixer.padVolume}
+              value={mixer.harmonyVolume}
               onChange={(e) =>
-                onMixerChange({ ...mixer, padVolume: Number(e.target.value) })
+                onMixerChange({
+                  ...mixer,
+                  harmonyVolume: Number(e.target.value),
+                })
+              }
+              className="studio-slider w-full"
+            />
+          </label>
+
+          <label className="space-y-2 block">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-[#18181B]">Melodía guía</span>
+              <span className="font-mono tabular-nums text-[#78716C]">
+                {Math.round(mixer.melodyVolume * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1.2}
+              step={0.02}
+              value={mixer.melodyVolume}
+              onChange={(e) =>
+                onMixerChange({
+                  ...mixer,
+                  melodyVolume: Number(e.target.value),
+                })
               }
               className="studio-slider w-full"
             />

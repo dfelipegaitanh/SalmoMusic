@@ -8,19 +8,19 @@ import {
   Pencil,
   RefreshCw,
 } from 'lucide-react';
-import { ATMOSPHERE_OPTIONS, VOICE_PROFILES } from '../data/inspirations';
+import { RHYTHM_OPTIONS, VOICE_PROFILES } from '../data/inspirations';
 import type {
-  AtmosphereStyle,
   LyricSection,
+  RhythmStyle,
   SongProject,
   VoiceOption,
 } from '../types/song';
 
 interface LyricsSheetProps {
   project: SongProject;
-  activeSectionIndex: number;
+  activeSectionId: string | null;
   selectedVoice: VoiceOption;
-  selectedAtmosphere: AtmosphereStyle;
+  selectedRhythm: RhythmStyle;
   selectedBpm: number;
   isGeneratingLyrics: boolean;
   isComposingSong: boolean;
@@ -29,7 +29,7 @@ interface LyricsSheetProps {
   onUpdateTitle: (title: string) => void;
   onUpdateSections: (sections: LyricSection[]) => void;
   onSelectVoice: (voice: VoiceOption) => void;
-  onSelectAtmosphere: (atmosphere: AtmosphereStyle) => void;
+  onSelectRhythm: (rhythm: RhythmStyle) => void;
   onSelectBpm: (bpm: number) => void;
   onRegenerateLyrics: () => void;
   onComposeSong: () => void;
@@ -37,9 +37,9 @@ interface LyricsSheetProps {
 
 export function LyricsSheet({
   project,
-  activeSectionIndex,
+  activeSectionId,
   selectedVoice,
-  selectedAtmosphere,
+  selectedRhythm,
   selectedBpm,
   isGeneratingLyrics,
   isComposingSong,
@@ -48,7 +48,7 @@ export function LyricsSheet({
   onUpdateTitle,
   onUpdateSections,
   onSelectVoice,
-  onSelectAtmosphere,
+  onSelectRhythm,
   onSelectBpm,
   onRegenerateLyrics,
   onComposeSong,
@@ -56,15 +56,20 @@ export function LyricsSheet({
   const [isEditing, setIsEditing] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const chordSequence = project.arrangement.chords
+  const verseChords = project.arrangement.verseChords
     .map((c) => c.symbol)
     .join(' · ');
+  const chorusChords = project.arrangement.chorusChords
+    .map((c) => c.symbol)
+    .join(' · ');
+
+  const rhythmOption = RHYTHM_OPTIONS.find((r) => r.id === selectedRhythm);
 
   const formatPlainLyrics = () => {
     const body = project.sections
       .map((s) => `[${s.label}]\n${s.lines.join('\n')}`)
       .join('\n\n');
-    return `${project.title}\n${project.subtitle}\nTonalidad: ${project.arrangement.keyName} · ${selectedBpm} BPM\n\n${body}`;
+    return `${project.title}\n${project.subtitle}\nTonalidad: ${project.arrangement.keyName} · ${rhythmOption?.label ?? ''} (${project.arrangement.timeSignature}) · ${selectedBpm} BPM\n\n${body}`;
   };
 
   const handleCopyLyrics = async () => {
@@ -73,7 +78,7 @@ export function LyricsSheet({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Fallback ignored if clipboard blocked
+      // Ignore if clipboard unavailable
     }
   };
 
@@ -126,6 +131,10 @@ export function LyricsSheet({
               <span>{project.mood}</span>
               <span aria-hidden="true">·</span>
               <span>{project.arrangement.keyName}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono tabular-nums">
+                {rhythmOption?.timeSignature ?? '4/4'}
+              </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">{selectedBpm} BPM</span>
             </div>
@@ -182,15 +191,13 @@ export function LyricsSheet({
 
         {/* Stanzas */}
         <div className="pt-7 space-y-7">
-          {project.sections.map((section, idx) => {
-            const isActive = activeSectionIndex === idx;
+          {project.sections.map((section) => {
+            const isActive = activeSectionId === section.id;
             return (
               <div
                 key={section.id}
-                className={`transition-opacity duration-300 rounded-xl ${
-                  isActive
-                    ? 'bg-[#EDF2F5]/60 p-4 -mx-4'
-                    : ''
+                className={`transition-colors duration-300 rounded-xl ${
+                  isActive ? 'bg-[#EDF2F5]/70 p-4 -mx-4' : ''
                 }`}
               >
                 <div className="flex items-center justify-between mb-2">
@@ -233,23 +240,28 @@ export function LyricsSheet({
           })}
         </div>
 
-        <div className="mt-8 pt-6 border-t border-[#E6E3DC] flex flex-wrap items-center justify-between gap-4">
-          <div className="text-xs text-[#78716C]">
-            <span>Progresión armónica: </span>
-            <span className="font-mono text-[#57534E]">{chordSequence}</span>
-          </div>
+        <div className="mt-8 pt-6 border-t border-[#E6E3DC] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#78716C]">
+            <div>
+              <span>Estrofas: </span>
+              <span className="font-mono text-[#57534E]">{verseChords}</span>
+              <span aria-hidden="true"> · </span>
+              <span>Estribillo: </span>
+              <span className="font-mono text-[#57534E]">{chorusChords}</span>
+            </div>
 
-          <button
-            type="button"
-            onClick={onRegenerateLyrics}
-            disabled={isGeneratingLyrics || isComposingSong}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#57534E] hover:text-[#18181B] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${isGeneratingLyrics ? 'animate-spin' : ''}`}
-            />
-            Regenerar otra versión
-          </button>
+            <button
+              type="button"
+              onClick={onRegenerateLyrics}
+              disabled={isGeneratingLyrics || isComposingSong}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#57534E] hover:text-[#18181B] disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isGeneratingLyrics ? 'animate-spin' : ''}`}
+              />
+              Regenerar otra versión
+            </button>
+          </div>
         </div>
       </div>
 
@@ -260,20 +272,56 @@ export function LyricsSheet({
             Paso 3 · Crear canción tranquila
           </p>
           <h3 className="font-editorial text-2xl font-semibold text-[#18181B]">
-            Arreglo musical y voz
+            Ritmo, base musical y voz
           </h3>
           <p className="text-sm text-[#57534E] leading-relaxed">
-            Elige el timbre de voz y la textura instrumental. El ritmo se
-            mantiene siempre pausado y sereno.
+            Cada ritmo genera su propia base de percusión suave, bajo, armonía,
+            melodía guía e interludio sincronizados por compás.
           </p>
+        </div>
+
+        {/* 6 Musical Rhythms Selector */}
+        <div className="space-y-2.5">
+          <span className="text-xs font-medium text-[#18181B] block">
+            Ritmo musical
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            {RHYTHM_OPTIONS.map((opt) => {
+              const selected = selectedRhythm === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onSelectRhythm(opt.id)}
+                  className={`px-3 py-2.5 rounded-xl border text-left transition-colors duration-150 cursor-pointer min-h-[48px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A4C]/40 ${
+                    selected
+                      ? 'bg-[#EDF2F5] border-[#1E3A4C]/45 text-[#1E3A4C]'
+                      : 'bg-[#FAF9F6]/60 border-[#E6E3DC] text-[#57534E] hover:text-[#18181B]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-medium truncate">
+                      {opt.label}
+                    </span>
+                    <span className="text-[11px] font-mono tabular-nums opacity-75 shrink-0">
+                      {opt.timeSignature}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+          {rhythmOption && (
+            <p className="text-xs text-[#78716C]">{rhythmOption.detail}</p>
+          )}
         </div>
 
         {/* Voice Selector */}
         <div className="space-y-2.5">
           <span className="text-xs font-medium text-[#18181B] block">
-            Interpretación vocal
+            Voz de la canción
           </span>
-          <div className="grid grid-cols-1 gap-2">
+          <div className="grid grid-cols-1 gap-1.5">
             {VOICE_PROFILES.map((voice) => {
               const selected = selectedVoice === voice.id;
               return (
@@ -281,19 +329,19 @@ export function LyricsSheet({
                   key={voice.id}
                   type="button"
                   onClick={() => onSelectVoice(voice.id)}
-                  className={`w-full text-left px-3.5 py-2.5 rounded-xl border transition-colors duration-150 flex items-center justify-between gap-3 cursor-pointer min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A4C]/40 ${
+                  className={`w-full text-left px-3.5 py-2 rounded-xl border transition-colors duration-150 flex items-center justify-between gap-3 cursor-pointer min-h-[42px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A4C]/40 ${
                     selected
                       ? 'bg-[#EDF2F5] border-[#1E3A4C]/45 text-[#18181B]'
                       : 'bg-[#FAF9F6]/60 border-[#E6E3DC] text-[#57534E] hover:border-[#CFCAC0]'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#18181B]">
+                    <span className="text-sm font-medium text-[#18181B]">
                       {voice.name}
-                    </div>
-                    <div className="text-xs text-[#78716C] truncate">
+                    </span>
+                    <span className="text-xs text-[#78716C] ml-2">
                       {voice.role}
-                    </div>
+                    </span>
                   </div>
                   {selected && (
                     <Check className="w-4 h-4 text-[#1E3A4C] shrink-0" />
@@ -304,66 +352,40 @@ export function LyricsSheet({
           </div>
         </div>
 
-        {/* Atmosphere selector */}
-        <div className="space-y-2.5">
-          <span className="text-xs font-medium text-[#18181B] block">
-            Instrumentación serena
-          </span>
-          <div className="grid grid-cols-2 gap-2">
-            {ATMOSPHERE_OPTIONS.map((opt) => {
-              const selected = selectedAtmosphere === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => onSelectAtmosphere(opt.id)}
-                  className={`px-3 py-2.5 rounded-xl border text-xs font-medium text-left transition-colors duration-150 cursor-pointer min-h-[42px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A4C]/40 ${
-                    selected
-                      ? 'bg-[#EDF2F5] border-[#1E3A4C]/45 text-[#1E3A4C]'
-                      : 'bg-[#FAF9F6]/60 border-[#E6E3DC] text-[#57534E] hover:text-[#18181B]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Calm Tempo Slider (strictly tranquil range 56-76 BPM) */}
+        {/* Calm Tempo Slider (58-88 BPM tranquil range) */}
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="font-medium text-[#18181B]">
-              Cadencia del ritmo
+              Velocidad tranquila
             </span>
             <span className="font-mono tabular-nums text-[#1E3A4C] font-medium">
               {selectedBpm} BPM ·{' '}
-              {selectedBpm <= 62
+              {selectedBpm <= 66
                 ? 'Muy pausado'
-                : selectedBpm <= 69
+                : selectedBpm <= 76
                   ? 'Tranquilo'
-                  : 'Suave'}
+                  : 'Fluido suave'}
             </span>
           </div>
           <input
             type="range"
             aria-label="Tempo tranquilo en pulsaciones por minuto"
-            min={56}
-            max={76}
+            min={58}
+            max={88}
             step={2}
             value={selectedBpm}
             onChange={(e) => onSelectBpm(Number(e.target.value))}
             className="studio-slider w-full"
           />
           <div className="flex justify-between text-[11px] text-[#78716C] font-mono tabular-nums">
-            <span>56 BPM</span>
-            <span>66 BPM</span>
-            <span>76 BPM</span>
+            <span>58 BPM</span>
+            <span>72 BPM</span>
+            <span>88 BPM</span>
           </div>
         </div>
 
         {/* Compose Song CTA */}
-        <div className="pt-2 space-y-2.5">
+        <div className="pt-1 space-y-2.5">
           <button
             type="button"
             onClick={onComposeSong}
@@ -373,13 +395,13 @@ export function LyricsSheet({
             {isComposingSong ? (
               <>
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Componiendo canción tranquila…
+                Produciendo canción…
               </>
             ) : (
               <>
                 <Music className="w-4 h-4" />
                 {hasAudioReady && !audioOutOfSync
-                  ? 'Volver a generar canción'
+                  ? 'Volver a producir canción'
                   : hasAudioReady && audioOutOfSync
                     ? 'Actualizar canción con cambios'
                     : 'Crear canción tranquila'}
@@ -389,8 +411,8 @@ export function LyricsSheet({
 
           {audioOutOfSync && hasAudioReady && (
             <p className="text-xs text-[#57534E] text-center">
-              Editaste la letra o el arreglo. Pulsa el botón para actualizar la
-              canción.
+              Editaste la letra, la voz o el tempo. Pulsa el botón para
+              actualizar la canción.
             </p>
           )}
         </div>
