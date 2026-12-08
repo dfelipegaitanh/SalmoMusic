@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import type {
   AtmosphereStyle,
   ChordStep,
@@ -333,6 +333,49 @@ function getVoiceStyleDirection(
   return `${timbre}. Deliver these Spanish song lyrics in a ${paceDesc}, softly melodic and deeply soothing, like an intimate acoustic psalm accompanied by ${ATMOSPHERE_DESCRIPTIONS[atmosphere]}. Pause gently between phrases and let every image breathe with stillness and warmth.`;
 }
 
+function isTransientError(err: unknown): boolean {
+  const raw = err instanceof Error ? err.message : String(err);
+  return (
+    raw.includes('503') ||
+    raw.includes('UNAVAILABLE') ||
+    raw.includes('high demand') ||
+    raw.includes('overloaded') ||
+    raw.includes('500') ||
+    raw.includes('INTERNAL') ||
+    raw.includes('ECONNRESET') ||
+    raw.includes('ETIMEDOUT')
+  );
+}
+
+async function withRetry<T>(
+  fn: () => Promise<T>,
+  maxAttempts = 3,
+  baseDelayMs = 600
+): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      if (attempt < maxAttempts && isTransientError(err)) {
+        const delay = baseDelayMs * Math.pow(2, attempt - 1);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
+function parseJsonResponse(raw: string): Record<string, unknown> {
+  const trimmed = raw.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  const candidate = fenced ? fenced[1].trim() : trimmed;
+  return JSON.parse(candidate) as Record<string, unknown>;
+}
+
 function extractGeminiErrorMessage(err: unknown): {
   status: number;
   message: string;
@@ -350,6 +393,13 @@ function extractGeminiErrorMessage(err: unknown): {
       status: 429,
       message:
         'Se alcanzó temporalmente el límite de solicitudes. Espera unos segundos e inténtalo nuevamente.',
+    };
+  }
+  if (raw.includes('503') || raw.includes('UNAVAILABLE')) {
+    return {
+      status: 503,
+      message:
+        'El servicio está recibiendo alta demanda temporal. Inténtalo de nuevo en unos segundos.',
     };
   }
   return {
@@ -428,107 +478,160 @@ Requisitos para la letra y el arreglo musical:
    - melodyMidi: 3 notas suaves de melodía diatónica (64 a 81)
    - bars: 1 compás por acorde.`;
 
-      const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          systemInstruction:
-            'Eres un compositor lírico y arreglista de música acústica contemplativa en español. Creas letras sobrias, profundas, cantables y llenas de paz, junto con progresiones armónicas diatónicas suaves y exactas en notas MIDI.',
-          responseMimeType: 'application/json',
-          responseSchema: {
+      const lyricsResponseSchema = {
+        type: Type.OBJECT,
+        properties: {
+          title: {
+            type: Type.STRING,
+            description:
+              'Título poético y sobrio de la canción en español (2 a 6 palabras).',
+          },
+          subtitle: {
+            type: Type.STRING,
+            description:
+              'Breve subtítulo o referencia espiritual/poética (máx. 10 palabras).',
+          },
+          mood: {
+            type: Type.STRING,
+            description:
+              'Descripción breve del carácter emocional (ej. Paz serena y refugio).',
+          },
+          sections: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                label: {
+                  type: Type.STRING,
+                  description:
+                    'Nombre de la sección: Estrofa 1, Estribillo, Estrofa 2, Puente o Final.',
+                },
+                dynamic: {
+                  type: Type.STRING,
+                  description: 'Intensidad musical: suave, calido o elevado.',
+                },
+                lines: {
+                  type: Type.ARRAY,
+                  items: { type: Type.STRING },
+                  description: 'Versos poéticos cortos y cantables.',
+                },
+              },
+              required: ['label', 'dynamic', 'lines'],
+            },
+          },
+          arrangement: {
             type: Type.OBJECT,
             properties: {
-              title: {
+              keyName: {
                 type: Type.STRING,
-                description: 'Título poético y sobrio de la canción en español (2 a 6 palabras).',
+                description: 'Tonalidad musical en español, ej. Re Mayor (D).',
               },
-              subtitle: {
-                type: Type.STRING,
-                description: 'Breve subtítulo o referencia espiritual/poética (máx. 10 palabras).',
+              bpm: {
+                type: Type.INTEGER,
+                description: 'Tempo tranquilo entre 56 y 76 BPM.',
               },
-              mood: {
-                type: Type.STRING,
-                description: 'Descripción breve del carácter emocional (ej. Paz serena y refugio).',
-              },
-              sections: {
+              chords: {
                 type: Type.ARRAY,
                 items: {
                   type: Type.OBJECT,
                   properties: {
-                    label: {
-                      type: Type.STRING,
-                      description: 'Nombre de la sección: Estrofa 1, Estribillo, Estrofa 2, Puente o Final.',
-                    },
-                    dynamic: {
-                      type: Type.STRING,
-                      description: 'Intensidad musical: suave, calido o elevado.',
-                    },
-                    lines: {
+                    symbol: { type: Type.STRING },
+                    bassMidi: { type: Type.INTEGER },
+                    padMidi: {
                       type: Type.ARRAY,
-                      items: { type: Type.STRING },
-                      description: 'Versos poéticos cortos y cantables.',
+                      items: { type: Type.INTEGER },
                     },
-                  },
-                  required: ['label', 'dynamic', 'lines'],
-                },
-              },
-              arrangement: {
-                type: Type.OBJECT,
-                properties: {
-                  keyName: {
-                    type: Type.STRING,
-                    description: 'Tonalidad musical en español, ej. Re Mayor (D).',
-                  },
-                  bpm: {
-                    type: Type.INTEGER,
-                    description: 'Tempo tranquilo entre 56 y 76 BPM.',
-                  },
-                  chords: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        symbol: { type: Type.STRING },
-                        bassMidi: { type: Type.INTEGER },
-                        padMidi: {
-                          type: Type.ARRAY,
-                          items: { type: Type.INTEGER },
-                        },
-                        arpeggioMidi: {
-                          type: Type.ARRAY,
-                          items: { type: Type.INTEGER },
-                        },
-                        melodyMidi: {
-                          type: Type.ARRAY,
-                          items: { type: Type.INTEGER },
-                        },
-                        bars: { type: Type.INTEGER },
-                      },
-                      required: [
-                        'symbol',
-                        'bassMidi',
-                        'padMidi',
-                        'arpeggioMidi',
-                        'melodyMidi',
-                        'bars',
-                      ],
+                    arpeggioMidi: {
+                      type: Type.ARRAY,
+                      items: { type: Type.INTEGER },
                     },
+                    melodyMidi: {
+                      type: Type.ARRAY,
+                      items: { type: Type.INTEGER },
+                    },
+                    bars: { type: Type.INTEGER },
                   },
+                  required: [
+                    'symbol',
+                    'bassMidi',
+                    'padMidi',
+                    'arpeggioMidi',
+                    'melodyMidi',
+                    'bars',
+                  ],
                 },
-                required: ['keyName', 'bpm', 'chords'],
               },
             },
-            required: ['title', 'subtitle', 'mood', 'sections', 'arrangement'],
+            required: ['keyName', 'bpm', 'chords'],
           },
         },
-      });
+        required: ['title', 'subtitle', 'mood', 'sections', 'arrangement'],
+      };
+
+      const systemInstruction =
+        'Eres un compositor lírico y arreglista de música acústica contemplativa en español. Creas letras sobrias, profundas, cantables y llenas de paz, junto con progresiones armónicas diatónicas suaves y exactas en notas MIDI.';
+
+      const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
+        new Promise<T>((resolve, reject) => {
+          const timer = setTimeout(
+            () => reject(new Error('503 UNAVAILABLE timeout')),
+            ms
+          );
+          promise
+            .then((val) => {
+              clearTimeout(timer);
+              resolve(val);
+            })
+            .catch((err) => {
+              clearTimeout(timer);
+              reject(err);
+            });
+        });
+
+      let response;
+      try {
+        response = await withTimeout(
+          ai.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: prompt,
+            config: {
+              systemInstruction,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: lyricsResponseSchema,
+            },
+          }),
+          12000
+        );
+      } catch (primaryErr) {
+        if (!isTransientError(primaryErr)) {
+          throw primaryErr;
+        }
+        console.warn(
+          'Fallback a gemini-3.1-flash-lite por alta demanda en gemini-4-hydrogen'
+        );
+        response = await withRetry(
+          () =>
+            ai.models.generateContent({
+              model: 'gemini-3.1-flash-lite',
+              contents: prompt,
+              config: {
+                systemInstruction,
+                responseMimeType: 'application/json',
+                responseSchema: lyricsResponseSchema,
+              },
+            }),
+          2,
+          600
+        );
+      }
 
       const rawJson = (response.text ?? '').trim();
       if (!rawJson) {
         throw new Error('Respuesta vacía del modelo al generar la letra.');
       }
 
-      const parsed = JSON.parse(rawJson) as {
+      const parsed = parseJsonResponse(rawJson) as {
         title?: string;
         subtitle?: string;
         mood?: string;
@@ -657,30 +760,35 @@ Requisitos para la letra y el arreglo musical:
       let base64Audio: string | undefined;
 
       try {
-        const ttsResponse = await ttsAi.models.generateContent({
-          model: 'gemini-3.8-flash-tts',
-          contents: [
-            {
-              role: 'user',
-              parts: [
+        const ttsResponse = await withRetry(
+          () =>
+            ttsAi.models.generateContent({
+              model: 'gemini-3.8-flash-tts',
+              contents: [
                 {
-                  text: script,
-                  speechMetadata: {
-                    style: styleInstruction,
-                  },
+                  role: 'user',
+                  parts: [
+                    {
+                      text: script,
+                      speechMetadata: {
+                        style: styleInstruction,
+                      },
+                    },
+                  ],
                 },
               ],
-            },
-          ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: voice },
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: voice },
+                  },
+                },
               },
-            },
-          },
-        });
+            }),
+          2,
+          600
+        );
 
         base64Audio =
           ttsResponse.candidates?.[0]?.content?.parts?.find(
@@ -691,30 +799,35 @@ Requisitos para la letra y el arreglo musical:
           'Fallback a gemini-3.8-flash-lite-tts tras error en flash-tts:',
           primaryTtsErr
         );
-        const fallbackResponse = await ttsAi.models.generateContent({
-          model: 'gemini-3.8-flash-lite-tts',
-          contents: [
-            {
-              role: 'user',
-              parts: [
+        const fallbackResponse = await withRetry(
+          () =>
+            ttsAi.models.generateContent({
+              model: 'gemini-3.8-flash-lite-tts',
+              contents: [
                 {
-                  text: script.replaceAll('<breath>', '...'),
-                  speechMetadata: {
-                    style: styleInstruction,
-                  },
+                  role: 'user',
+                  parts: [
+                    {
+                      text: script.replaceAll('<breath>', '...'),
+                      speechMetadata: {
+                        style: styleInstruction,
+                      },
+                    },
+                  ],
                 },
               ],
-            },
-          ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: voice },
+              config: {
+                responseModalities: ['AUDIO'],
+                speechConfig: {
+                  voiceConfig: {
+                    prebuiltVoiceConfig: { voiceName: voice },
+                  },
+                },
               },
-            },
-          },
-        });
+            }),
+          2,
+          600
+        );
 
         base64Audio =
           fallbackResponse.candidates?.[0]?.content?.parts?.find(
