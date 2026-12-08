@@ -22,6 +22,7 @@ interface LyricsSheetProps {
   selectedVoice: VoiceOption;
   selectedRhythm: RhythmStyle;
   selectedBpm: number;
+  customMusicStyle: string;
   isGeneratingLyrics: boolean;
   isComposingSong: boolean;
   hasAudioReady: boolean;
@@ -31,6 +32,7 @@ interface LyricsSheetProps {
   onSelectVoice: (voice: VoiceOption) => void;
   onSelectRhythm: (rhythm: RhythmStyle) => void;
   onSelectBpm: (bpm: number) => void;
+  onChangeCustomMusicStyle: (value: string) => void;
   onRegenerateLyrics: () => void;
   onComposeSong: () => void;
 }
@@ -41,6 +43,7 @@ export function LyricsSheet({
   selectedVoice,
   selectedRhythm,
   selectedBpm,
+  customMusicStyle,
   isGeneratingLyrics,
   isComposingSong,
   hasAudioReady,
@@ -50,6 +53,7 @@ export function LyricsSheet({
   onSelectVoice,
   onSelectRhythm,
   onSelectBpm,
+  onChangeCustomMusicStyle,
   onRegenerateLyrics,
   onComposeSong,
 }: LyricsSheetProps) {
@@ -314,6 +318,24 @@ export function LyricsSheet({
           {rhythmOption && (
             <p className="text-xs text-[#78716C]">{rhythmOption.detail}</p>
           )}
+        </div>
+
+        {/* Manual custom music style input */}
+        <div className="space-y-2">
+          <label
+            htmlFor="step3-custom-style"
+            className="text-xs font-medium text-[#18181B] block"
+          >
+            Tipo de música manual (opcional)
+          </label>
+          <input
+            id="step3-custom-style"
+            type="text"
+            value={customMusicStyle}
+            onChange={(e) => onChangeCustomMusicStyle(e.target.value.slice(0, 140))}
+            placeholder="Ej. Bolero suave, jazz nocturno, trova, gospel tranquilo…"
+            className="w-full rounded-xl bg-[#FAF9F6] border border-[#E6E3DC] px-3.5 py-2.5 text-sm text-[#18181B] placeholder:text-[#A8A29E] focus:outline-none focus:border-[#1E3A4C]/50 focus:ring-2 focus:ring-[#1E3A4C]/15 transition-colors"
+          />
         </div>
 
         {/* Voice Selector */}

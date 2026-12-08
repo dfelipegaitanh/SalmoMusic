@@ -119,7 +119,11 @@ export function SongPlayerPanel({
                   {project.arrangement.timeSignature}
                 </span>
                 <span aria-hidden="true">·</span>
-                <span>{rhythmLabel}</span>
+                <span>
+                  {project.arrangement.customMusicStyle
+                    ? `${project.arrangement.customMusicStyle} (${rhythmLabel})`
+                    : rhythmLabel}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span>{hasVocal ? `Voz: ${voiceLabel}` : 'Solo instrumental'}</span>
               </div>

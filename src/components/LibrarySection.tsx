@@ -58,8 +58,10 @@ export function LibrarySection({
           {items.map((item) => {
             const isCurrent = item.id === activeProjectId;
             const rhythmLabel =
+              item.arrangement.customMusicStyle ||
               RHYTHM_OPTIONS.find((r) => r.id === item.arrangement.rhythm)
-                ?.label ?? 'Balada Acústica';
+                ?.label ||
+              'Balada Acústica';
             const firstLine =
               item.sections[0]?.lines[0] ?? item.sourceText.slice(0, 80);
 

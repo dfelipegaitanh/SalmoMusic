@@ -36,6 +36,7 @@ export interface MusicalArrangement {
   bpm: number;
   rhythm: RhythmStyle;
   timeSignature: TimeSignature;
+  customMusicStyle?: string;
   introBars: number;
   outroBars: number;
   verseChords: ChordStep[];
@@ -74,6 +75,7 @@ export interface GenerateLyricsRequest {
   sourceText: string;
   rhythm: RhythmStyle;
   targetBpm: number;
+  customMusicStyle?: string;
 }
 
 export interface GenerateLyricsResponse {
@@ -89,6 +91,7 @@ export interface ComposeSongRequest {
   sections: LyricSection[];
   rhythm: RhythmStyle;
   targetBpm: number;
+  customMusicStyle?: string;
   voice: VoiceOption;
   arrangement: MusicalArrangement;
 }

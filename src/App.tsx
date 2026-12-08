@@ -78,6 +78,7 @@ export default function App() {
   // Step 1: Source Psalm / Thought input & 6 calm rhythms
   const [sourceText, setSourceText] = useState('');
   const [rhythm, setRhythm] = useState<RhythmStyle>('balada-acustica');
+  const [customMusicStyle, setCustomMusicStyle] = useState('');
   const [targetBpm, setTargetBpm] = useState<number>(72);
 
   // Step 2 & 3: Active generated project
@@ -199,6 +200,7 @@ export default function App() {
     setActiveSectionId(null);
     setProject(null);
     setSourceText('');
+    setCustomMusicStyle('');
     setErrorMessage(null);
     setAudioOutOfSync(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -239,6 +241,7 @@ export default function App() {
           sourceText: trimmed,
           rhythm,
           targetBpm,
+          customMusicStyle: customMusicStyle.trim() || undefined,
         }),
       });
 
@@ -316,12 +319,14 @@ export default function App() {
           sections: cleanSections,
           rhythm,
           targetBpm,
+          customMusicStyle: customMusicStyle.trim() || undefined,
           voice,
           arrangement: {
             ...project.arrangement,
             rhythm,
             timeSignature: opt?.timeSignature ?? '4/4',
             bpm: targetBpm,
+            customMusicStyle: customMusicStyle.trim() || undefined,
           },
         }),
       });
@@ -465,6 +470,7 @@ export default function App() {
     setActiveSectionId(null);
     setSourceText(item.sourceText);
     setRhythm(item.arrangement.rhythm);
+    setCustomMusicStyle(item.arrangement.customMusicStyle ?? '');
     setTargetBpm(item.arrangement.bpm);
     setVoice(item.voice);
     setProject(item);
@@ -628,9 +634,29 @@ export default function App() {
               </div>
             </div>
 
-            {/* Tempo & Generate Lyrics Row */}
-            <div className="pt-1 grid grid-cols-1 lg:grid-cols-12 gap-6 items-end">
-              <div className="lg:col-span-8 space-y-2">
+            {/* Manual custom music style input + Tempo & Generate Lyrics Row */}
+            <div className="pt-1 grid grid-cols-1 lg:grid-cols-12 gap-5 items-end">
+              <div className="lg:col-span-5 space-y-2">
+                <label
+                  htmlFor="custom-music-style"
+                  className="text-xs font-medium text-[#57534E] block"
+                >
+                  Tipo de música manual (opcional)
+                </label>
+                <input
+                  id="custom-music-style"
+                  type="text"
+                  value={customMusicStyle}
+                  onChange={(e) => {
+                    setCustomMusicStyle(e.target.value.slice(0, 140));
+                    if (hasAudioReady) setAudioOutOfSync(true);
+                  }}
+                  placeholder="Ej. Bolero suave, jazz acústico, trova, gospel sereno…"
+                  className="w-full h-[46px] rounded-xl bg-[#FAF9F6] border border-[#E6E3DC] px-4 text-sm text-[#18181B] placeholder:text-[#A8A29E] focus:outline-none focus:border-[#1E3A4C]/50 focus:ring-2 focus:ring-[#1E3A4C]/15 transition-colors"
+                />
+              </div>
+
+              <div className="lg:col-span-4 space-y-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-[#57534E]">
                     Pulso del ritmo
@@ -639,7 +665,7 @@ export default function App() {
                     {targetBpm} BPM
                   </span>
                 </div>
-                <div className="h-[46px] flex items-center px-4 bg-[#F3F1EC] rounded-xl gap-4">
+                <div className="h-[46px] flex items-center px-4 bg-[#F3F1EC] rounded-xl gap-3">
                   <span className="text-[11px] font-mono text-[#78716C] shrink-0">
                     58
                   </span>
@@ -662,7 +688,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="lg:col-span-4">
+              <div className="lg:col-span-3">
                 <button
                   type="button"
                   onClick={handleGenerateLyrics}
@@ -720,6 +746,7 @@ export default function App() {
               selectedVoice={voice}
               selectedRhythm={rhythm}
               selectedBpm={targetBpm}
+              customMusicStyle={customMusicStyle}
               isGeneratingLyrics={isGeneratingLyrics}
               isComposingSong={isComposingSong}
               hasAudioReady={hasAudioReady}
@@ -733,6 +760,10 @@ export default function App() {
               onSelectRhythm={handleSelectRhythmWithDefaultBpm}
               onSelectBpm={(bpm) => {
                 setTargetBpm(bpm);
+                if (hasAudioReady) setAudioOutOfSync(true);
+              }}
+              onChangeCustomMusicStyle={(val) => {
+                setCustomMusicStyle(val);
                 if (hasAudioReady) setAudioOutOfSync(true);
               }}
               onRegenerateLyrics={handleGenerateLyrics}

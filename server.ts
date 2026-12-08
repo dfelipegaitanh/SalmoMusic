@@ -238,7 +238,8 @@ function sanitizeChordList(
 function sanitizeArrangement(
   raw: Partial<MusicalArrangement> | undefined,
   rhythm: RhythmStyle,
-  targetBpm: number
+  targetBpm: number,
+  customMusicStyle?: string
 ): MusicalArrangement {
   const safeBpm = clamp(
     typeof raw?.bpm === 'number' ? raw.bpm : targetBpm,
@@ -247,6 +248,10 @@ function sanitizeArrangement(
   );
   const fallback = FALLBACK_PROGRESSIONS[rhythm];
   const meta = RHYTHM_META[rhythm];
+  const cleanCustom =
+    typeof customMusicStyle === 'string' && customMusicStyle.trim().length > 0
+      ? customMusicStyle.trim().slice(0, 140)
+      : undefined;
 
   return {
     keyName:
@@ -256,6 +261,7 @@ function sanitizeArrangement(
     bpm: safeBpm,
     rhythm,
     timeSignature: meta.timeSignature,
+    customMusicStyle: cleanCustom,
     introBars: 2,
     outroBars: 2,
     verseChords: sanitizeChordList(raw?.verseChords, fallback.verseChords),
@@ -290,7 +296,8 @@ function getSectionVoiceDirection(
   voice: VoiceOption,
   rhythm: RhythmStyle,
   bpm: number,
-  section: LyricSection
+  section: LyricSection,
+  customMusicStyle?: string
 ): string {
   const isChorus =
     section.label.toLowerCase().includes('estribillo') ||
@@ -304,7 +311,9 @@ function getSectionVoiceDirection(
   };
 
   const timbre = voice === 'instrumental' ? '' : voiceTone[voice];
-  const grooveFeel = RHYTHM_META[rhythm].description;
+  const grooveFeel = customMusicStyle
+    ? `${customMusicStyle} (with a calm ${RHYTHM_META[rhythm].description})`
+    : RHYTHM_META[rhythm].description;
   const energy = isChorus
     ? 'Lift your tone slightly with warm emotional fullness and flowing melodic cadence for the chorus.'
     : 'Keep the delivery intimate, rhythmic, and gently melodic for the verse, sustaining vowels musically.';
@@ -414,10 +423,17 @@ async function synthesizeSectionVocal(
   section: LyricSection,
   voice: Exclude<VoiceOption, 'instrumental'>,
   rhythm: RhythmStyle,
-  bpm: number
+  bpm: number,
+  customMusicStyle?: string
 ): Promise<SectionVocalClip> {
   const script = buildSectionScript(section);
-  const styleInstruction = getSectionVoiceDirection(voice, rhythm, bpm, section);
+  const styleInstruction = getSectionVoiceDirection(
+    voice,
+    rhythm,
+    bpm,
+    section,
+    customMusicStyle
+  );
 
   let base64Audio: string | undefined;
 
@@ -547,6 +563,10 @@ async function startServer() {
         58,
         88
       );
+      const customMusicStyle =
+        typeof body.customMusicStyle === 'string'
+          ? body.customMusicStyle.trim().slice(0, 140)
+          : '';
 
       if (!process.env.GEMINI_API_KEY) {
         res.status(500).json({
@@ -556,7 +576,12 @@ async function startServer() {
         return;
       }
 
-      const prompt = `Transforma el siguiente salmo o pensamiento en una verdadera letra de canción en español con métrica musical, ritmo cantable y rima natural, diseñada para un ritmo tranquilo de tipo ${meta.description} (${targetBpm} BPM, compás ${meta.timeSignature}).
+      const stylePromptLine = customMusicStyle
+        ? `Estilo musical elegido manualmente por el autor: "${customMusicStyle}", manteniendo un ritmo tranquilo sobre base de ${meta.description} (${targetBpm} BPM, compás ${meta.timeSignature}). Adapta tanto el estilo poético de la letra como la riqueza armónica de los acordes (verseChords y chorusChords) y la melodía a ese género musical.`
+        : `Estilo musical: ritmo tranquilo de tipo ${meta.description} (${targetBpm} BPM, compás ${meta.timeSignature}).`;
+
+      const prompt = `Transforma el siguiente salmo o pensamiento en una verdadera letra de canción en español con métrica musical, ritmo cantable y rima natural.
+${stylePromptLine}
 
 Texto de inspiración:
 """
@@ -718,7 +743,8 @@ Requisitos musicales y poéticos:
       const arrangement = sanitizeArrangement(
         parsed.arrangement,
         rhythm,
-        targetBpm
+        targetBpm,
+        customMusicStyle
       );
 
       res.json({
@@ -770,10 +796,16 @@ Requisitos musicales y poéticos:
         ? (body.voice as VoiceOption)
         : 'Kore';
 
+      const customMusicStyle =
+        typeof body.customMusicStyle === 'string'
+          ? body.customMusicStyle.trim().slice(0, 140)
+          : body.arrangement?.customMusicStyle;
+
       const arrangement = sanitizeArrangement(
         body.arrangement,
         rhythm,
-        targetBpm
+        targetBpm,
+        customMusicStyle
       );
 
       if (voice === 'instrumental') {
@@ -795,7 +827,13 @@ Requisitos musicales y poéticos:
       // Generate per-section vocal clips in parallel so each stanza aligns to musical bar boundaries
       const sectionVocals = await Promise.all(
         sections.map((section) =>
-          synthesizeSectionVocal(section, voice, rhythm, arrangement.bpm)
+          synthesizeSectionVocal(
+            section,
+            voice,
+            rhythm,
+            arrangement.bpm,
+            customMusicStyle
+          )
         )
       );
 
